@@ -77,11 +77,15 @@ Diagnostics distinguish invalid inputs, model rejection reasons, collision/custo
 critic rejection and critic/controller exceptions. Rejections are counted once
 per candidate by their first cause. ROS reports failed computes as well as successes.
 
-The grid critic conservatively sweeps a circumscribed footprint disk along each
-predicted segment, sampling at half-cell spacing and checking touched grid cells.
-This protects rotation as well as lateral motion but can reject narrow passages
-that an oriented polygon could traverse. It is not a dynamic obstacle predictor.
-Physical obstacle navigation requires its own scene-level acceptance.
+The grid critic samples the current footprint along translation and rotation at half-cell
+spacing. Lethal cells and blocked unknown cells are checked against the polygon interior and
+edges. Inscribed inflation is a hard rejection at the center. Lower center costs score clearance.
+Physical obstacle navigation requires scene-level acceptance.
+
+The Nav2 local_path_length parameter controls the local crop in metres (default 3).
+It replaces the unused lookahead option. A replacement plan clears path-derived state and
+keeps the last publication for slew limiting. A tighter speed target takes effect immediately
+in planning and the output decelerates from the previous request within physical limits.
 
 ## ROS boundary
 
