@@ -10,10 +10,7 @@ Model::Model(Config config) : config_(config), generator_(config.geometry, confi
 {
   validate(config_);
 }
-Velocity Model::project(Velocity v) const
-{
-  return project(v, config_.max_speed);
-}
+Velocity Model::project(Velocity v) const { return project(v, config_.max_speed); }
 Velocity Model::project(Velocity v, double linear_limit) const
 {
   if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) return {};
@@ -134,7 +131,8 @@ Trajectory Model::rollout(const State & initial, const std::vector<Velocity> & c
       }
       // During speed-zone entry a conditioned request may still exceed the new target.
       const double current_speed = std::hypot(s.requested.vx, s.requested.vy);
-      u = project(u, std::min(config_.limits.linear_speed, std::max(config_.max_speed, current_speed)));
+      u = project(
+        u, std::min(config_.limits.linear_speed, std::max(config_.max_speed, current_speed)));
       for (int tick = 0; tick < ticks; ++tick) {
         const chassis::Joints measured{s.steering, s.wheel_speeds};
         auto result = generator_.step({u.vx, u.vy, u.wz}, measured, s.generator, dt);

@@ -337,7 +337,8 @@ Trajectory Controller::conditioned_rollout(
   for (std::size_t i = 0; i < controls.size(); ++i) {
     controls[i] = model_.condition(controls[i], previous, steering, i ? config_.model_dt : dt);
     const auto & u = controls[i];
-    steering = swerve_chassis_core::inverse(config_.geometry, {u.vx, u.vy, u.wz}, steering).steering;
+    steering =
+      swerve_chassis_core::inverse(config_.geometry, {u.vx, u.vy, u.wz}, steering).steering;
     previous = u;
   }
   return model_.rollout(state, controls);
@@ -674,7 +675,8 @@ Result Controller::compute_tracking(const Input & input)
       }
       result.effective_samples = total * total / squared;
       for (auto & u : weighted) u = model_.project({u.vx / total, u.vy / total, u.wz / total});
-      std::vector<Trajectory> update{conditioned_rollout(input.state, std::move(weighted), input.dt)};
+      std::vector<Trajectory> update{
+        conditioned_rollout(input.state, std::move(weighted), input.dt)};
       weighted = update.front().controls;
       const double cost = score(update).front();
       if (cost <= best + .02) {

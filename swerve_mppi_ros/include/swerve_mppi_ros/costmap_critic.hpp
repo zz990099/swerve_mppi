@@ -61,9 +61,8 @@ public:
       if (!map.world_to_map(pose.x, pose.y, mx, my)) return inf;
       const auto center = map.data[my * map.width + mx];
       if (center == 253 || center == 254 || (center == 255 && unknown_)) return inf;
-      const bool disk_inside =
-        map.world_to_map(pose.x - radius_, pose.y - radius_, x0, y0) &&
-        map.world_to_map(pose.x + radius_, pose.y + radius_, x1, y1);
+      const bool disk_inside = map.world_to_map(pose.x - radius_, pose.y - radius_, x0, y0) &&
+                               map.world_to_map(pose.x + radius_, pose.y + radius_, x1, y1);
       if (all_free && disk_inside) return 0.;
       std::vector<Point> vertices;
       if (!polygon_.empty()) {
@@ -116,7 +115,8 @@ public:
         double worst = 0;
         for (int s = 0; s <= steps; ++s) {
           const double f = static_cast<double>(s) / steps;
-          worst = std::max(worst, evaluate({a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.yaw + yaw * f}));
+          worst = std::max(
+            worst, evaluate({a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.yaw + yaw * f}));
         }
         if (!std::isfinite(worst))
           costs[k] = std::numeric_limits<double>::infinity();
@@ -148,8 +148,9 @@ private:
         }
       }
       if (enter <= leave) return true;
-      if ((a[1] > center[1]) != (b[1] > center[1]) &&
-          center[0] < a[0] + (center[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
+      if (
+        (a[1] > center[1]) != (b[1] > center[1]) &&
+        center[0] < a[0] + (center[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]))
         inside = !inside;
       a = b;
     }

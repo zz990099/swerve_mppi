@@ -16,7 +16,8 @@ public:
   void reset();
 
 private:
-  Trajectory conditioned_rollout(const State & state, std::vector<Velocity> controls, double dt) const;
+  Trajectory conditioned_rollout(
+    const State & state, std::vector<Velocity> controls, double dt) const;
   void clear_optimization();
   Result compute_tracking(const Input & input);
   struct BranchEvent
