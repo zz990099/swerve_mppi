@@ -50,6 +50,7 @@ struct Nav2Controller::Runtime
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap;
   Config config, baseline;
   Critics critics;
+  std::shared_ptr<CostmapCritic> collision;
   std::unique_ptr<swerve_mppi::Controller> controller;
   PathHandler path;
   std::unique_ptr<ReferenceProfile> speed_reference;
@@ -57,6 +58,7 @@ struct Nav2Controller::Runtime
   std::optional<ChassisFeedback> measured;
   std::optional<Velocity> published_request;
   std::optional<LongitudinalRequestSample> previous_longitudinal_request;
+  double local_path_length = 3.0;
   double last_return_time = 0;
   double last_time = 0, frequency = 20, timeout = 0.25, transform_tolerance = 0.1;
   std::int64_t state_stamp = 0, feedback_stamp = 0, state_future_tolerance = 0;
@@ -115,7 +117,9 @@ struct Nav2Controller::Runtime
     number("noise_angular", config.noise_angular);
     number("noise_correlation", config.noise_correlation);
     number("temperature", config.temperature);
-    number("lookahead", config.lookahead);
+    local_path_length = parameter<double>("local_path_length", 3.0);
+    if (!std::isfinite(local_path_length) || local_path_length <= 0)
+      throw std::invalid_argument("local_path_length must be finite and positive");
     number("approach_distance", config.approach_distance);
     number("approach_gain", config.approach_gain);
     auto size = [&](const char * key, std::size_t & value) {
@@ -154,11 +158,8 @@ struct Nav2Controller::Runtime
     double weight = parameter<double>("costmap_weight", 5);
     bool unknown = parameter<bool>("unknown_is_obstacle", true);
     if (map_enabled) {
-      double radius = 0;
-      for (const auto & point : costmap->getRobotFootprint())
-        radius = std::max(radius, std::hypot(point.x, point.y));
-      if (radius <= 0) throw std::invalid_argument("nonempty robot footprint required");
-      critics.push_back(std::make_shared<CostmapCritic>(weight, unknown, radius));
+      collision = std::make_shared<CostmapCritic>(weight, unknown);
+      critics.push_back(collision);
     }
     baseline = config;
     controller = std::make_unique<swerve_mppi::Controller>(config, critics);
@@ -362,7 +363,9 @@ void Nav2Controller::setPlan(const nav_msgs::msg::Path & message)
 {
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
-  r.stop();
+  if (r.controller) r.controller->reset();
+  r.previous_reference_speed.reset();
+  r.previous_longitudinal_request.reset();
   r.path = PathHandler{};
   r.speed_reference.reset();
   try {
@@ -432,17 +435,10 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     input.state.pose = pose(r.transform(current, r.global_frame).pose);
     (void)velocity(speed);  // Validate Nav2 velocity; wheel feedback anchors actuator prediction.
     input.dt = dt;
-    const auto previous_section = r.path.section();
     bool preview_reaches_goal = false;
     const auto local = r.path.local(
-      pose(r.transform(current, r.plan_frame).pose), 3.0, input.state.velocity,
+      pose(r.transform(current, r.plan_frame).pose), r.local_path_length, input.state.velocity,
       &preview_reaches_goal);
-    if (r.path.section() != previous_section) {
-      r.controller->reset();
-      r.speed_reference = std::make_unique<ReferenceProfile>(r.path.section_points(), r.config);
-      r.previous_reference_speed.reset();
-      input.previous_longitudinal_request.reset();
-    }
     input.speed_preview = {
       r.speed_reference.get(), r.path.progress_arc(), r.previous_reference_speed};
     auto transform_path_pose = [&](Pose p) {
@@ -470,6 +466,9 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     }
     std::vector<std::uint8_t> grid;
     if (r.map_enabled) {
+      std::vector<CostmapCritic::Point> footprint;
+      for (const auto & p : r.costmap->getRobotFootprint()) footprint.push_back({p.x, p.y});
+      r.collision->set_footprint(std::move(footprint));
       auto map = r.costmap->getCostmap();
       std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> map_lock(*map->getMutex());
       const auto width = map->getSizeInCellsX(), height = map->getSizeInCellsY();

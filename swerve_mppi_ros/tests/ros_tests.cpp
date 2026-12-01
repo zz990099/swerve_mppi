@@ -188,6 +188,7 @@ TEST_F(Nav2PluginTest, RequestSlewUsesPublishedOutputWhenFeedbackLags)
     // Re-publish a fresh actuator snapshot carrying an old accepted request.
     observed.requested_velocity = geometry_msgs::msg::Twist{};
     if (i) observed.requested_velocity.linear.x = -0.2;
+    if (i == 2) controller->setPlan(path({{0, 0, 0}, {-1, 0, 0}}));
     const auto current = compute();
     if (i) {
       const double dt = seconds(current.header.stamp) - seconds(previous.header.stamp);
@@ -325,6 +326,8 @@ TEST_F(Nav2PluginTest, TerminalHoldUsesActiveGoalCheckerTolerances)
   constexpr Pose outside_strict{.965, 0, swerve_chassis_core::pi / 60};
   constexpr Pose inside_strict{.99, 0, .01};
   auto request_at = [&](Pose current) {
+    // Each tolerance probe starts a new task with a stationary chassis.
+    EXPECT_TRUE(controller->cancel());
     observed.requested_velocity = geometry_msgs::msg::Twist{};
     controller->setPlan(path({current, target}));
     const auto cmd = compute(current).twist;

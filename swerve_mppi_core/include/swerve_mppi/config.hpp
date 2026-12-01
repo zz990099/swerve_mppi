@@ -15,7 +15,7 @@ struct Config
   std::size_t horizon = 24, samples = 24, iterations = 1;
   double noise_linear = 0.06, noise_angular = 0.08, noise_correlation = 0.8;
   double temperature = 0.5;
-  double lookahead = 0.3, approach_distance = 0.5, approach_gain = 2.0;
+  double approach_distance = 0.5, approach_gain = 2.0;
   double max_residual = 0.08;
   double position_scale = .03, heading_scale = .05, cross_gain = 4.;
   double path_corridor = .04;

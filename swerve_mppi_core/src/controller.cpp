@@ -28,6 +28,17 @@ Velocity feedback_request(
     speed * unit.vy - std::sin(state.pose.yaw) * ex + std::cos(state.pose.yaw) * ey,
     speed * unit.wz};
 }
+void apply_reference(Input & input, const MotionReference & reference)
+{
+  input.path = reference.path;
+  input.goal = reference.goal;
+  input.goal_active = reference.goal_active;
+  input.preview_reaches_goal = false;
+  input.speed_preview = {};
+  input.alignment = reference.alignment;
+  input.precise_heading = reference.precise_heading;
+  input.departure = reference.departure;
+}
 bool terminal_hold_requested(const Config & config, const Input & input)
 {
   if (
@@ -293,33 +304,44 @@ Result Controller::compute(const Input & source)
       completed = true;
     }
   }
-  int phase = 0;
+  std::optional<MotionReference> motion;
+  const int phase = branch_ ? branch_->phase : 0;
   if (branch_) {
     const auto & event = *branch_;
-    phase = event.phase;
-    input.path =
-      phase == 3 ? std::vector<Pose>{event.origin, event.exit} : std::vector<Pose>{event.origin};
-    input.goal = phase == 3 ? event.exit : event.origin;
-    input.goal_active = true;
-    input.preview_reaches_goal = false;
-    input.speed_preview = {};
-    if (phase == 2) input.alignment = event.alignment;
+    motion.emplace();
+    motion->path = {event.origin};
+    motion->goal = event.origin;
     if (phase == 3) {
-      input.departure = event.alignment;
-      input.goal_active = false;
+      motion->path.push_back(event.exit);
+      motion->goal = event.exit;
+      motion->goal_active = false;
+      motion->departure = event.alignment;
+    } else {
+      motion->alignment = event.alignment;
     }
-    input.precise_heading = false;
+    apply_reference(input, *motion);
   }
   auto result = compute_tracking(input);
   result.branch_phase = phase;
   result.completed_transition = completed;
-  if (phase)
-    result.motion_reference = MotionReference{
-      input.path,     input.goal, input.goal_active, input.alignment, input.precise_heading,
-      input.departure};
+  result.motion_reference = std::move(motion);
   result.compute_ms =
     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
   return result;
+}
+Trajectory Controller::conditioned_rollout(
+  const State & state, std::vector<Velocity> controls, double dt) const
+{
+  auto previous = state.requested;
+  auto steering = state.generator.command.steering;
+  for (std::size_t i = 0; i < controls.size(); ++i) {
+    controls[i] = model_.condition(controls[i], previous, steering, i ? config_.model_dt : dt);
+    const auto & u = controls[i];
+    steering =
+      swerve_chassis_core::inverse(config_.geometry, {u.vx, u.vy, u.wz}, steering).steering;
+    previous = u;
+  }
+  return model_.rollout(state, controls);
 }
 Result Controller::compute_tracking(const Input & input)
 {
@@ -505,19 +527,6 @@ Result Controller::compute_tracking(const Input & input)
         stopped && std::abs(initial_intent.steering[w] - input.state.steering[w]) >
                      config_.limits.tracking_tolerance;
     result.reorientation_active = reorientation_.has_value();
-    auto condition = [&](std::vector<Velocity> controls) {
-      auto previous = input.state.requested;
-      auto reference = input.state.generator.command.steering;
-      for (std::size_t i = 0; i < controls.size(); ++i) {
-        controls[i] =
-          model_.condition(controls[i], previous, reference, i ? config_.model_dt : input.dt);
-        auto wheels = swerve_chassis_core::inverse(
-          config_.geometry, {controls[i].vx, controls[i].vy, controls[i].wz}, reference);
-        reference = wheels.steering;
-        previous = controls[i];
-      }
-      return controls;
-    };
     auto intent = swerve_chassis_core::inverse(
       config_.geometry, {fresh[0].vx, fresh[0].vy, fresh[0].wz},
       input.state.generator.command.steering);
@@ -633,7 +642,7 @@ Result Controller::compute_tracking(const Input & input)
             u.vx = 0;
             u.vy = 0;
           }
-        batch.push_back(model_.rollout(input.state, condition(std::move(candidate))));
+        batch.push_back(conditioned_rollout(input.state, std::move(candidate), input.dt));
       }
       const auto costs = score(batch);
       for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k)
@@ -666,8 +675,9 @@ Result Controller::compute_tracking(const Input & input)
       }
       result.effective_samples = total * total / squared;
       for (auto & u : weighted) u = model_.project({u.vx / total, u.vy / total, u.wz / total});
-      weighted = condition(std::move(weighted));
-      std::vector<Trajectory> update{model_.rollout(input.state, weighted)};
+      std::vector<Trajectory> update{
+        conditioned_rollout(input.state, std::move(weighted), input.dt)};
+      weighted = update.front().controls;
       const double cost = score(update).front();
       if (cost <= best + .02) {
         best = cost;
@@ -713,30 +723,12 @@ bool Controller::retime(const Input & input, double dt, Result & result)
     dt > 1)
     return false;
   try {
-    auto controls = result.controls;
-    auto previous = input.state.requested;
-    auto steering = input.state.generator.command.steering;
-    for (std::size_t i = 0; i < controls.size(); ++i) {
-      controls[i] = model_.condition(controls[i], previous, steering, i ? config_.model_dt : dt);
-      steering = swerve_chassis_core::inverse(
-                   config_.geometry, {controls[i].vx, controls[i].vy, controls[i].wz}, steering)
-                   .steering;
-      previous = controls[i];
-    }
-    auto trace = model_.rollout(input.state, controls);
+    auto trace = conditioned_rollout(input.state, result.controls, dt);
     if (!trace.valid) return false;
+    auto controls = trace.controls;
     auto timed = input;
     timed.dt = dt;
-    if (result.motion_reference) {
-      timed.path = result.motion_reference->path;
-      timed.goal = result.motion_reference->goal;
-      timed.goal_active = result.motion_reference->goal_active;
-      timed.preview_reaches_goal = false;
-      timed.speed_preview = {};
-      timed.alignment = result.motion_reference->alignment;
-      timed.precise_heading = result.motion_reference->precise_heading;
-      timed.departure = result.motion_reference->departure;
-    }
+    if (result.motion_reference) apply_reference(timed, *result.motion_reference);
     const double reference_arc = PathView(timed.path).start_match(timed.state.pose).arc;
     ReferenceProfile reference(
       timed.path, config_, timed.speed_preview, reference_arc, dt, &timed.state);
