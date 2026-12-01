@@ -36,7 +36,8 @@ public:
       wrap_angle(p_[i - 1].yaw + t * wrap_angle(p_[i].yaw - p_[i - 1].yaw))};
   }
   PathMatch match(
-    Pose pose, double lo = 0, double hi = std::numeric_limits<double>::infinity()) const
+    Pose pose, double lo = 0, double hi = std::numeric_limits<double>::infinity(),
+    double first_capture = 0) const
   {
     PathMatch best{p_.back(), length(), distance(pose, p_.back()), 0, 0, p_.size() - 1};
     double error = std::numeric_limits<double>::infinity();
@@ -56,6 +57,9 @@ public:
         error = e;
         best = {q, s, e, tx, ty, i};
       }
+      // Reacquire the first connected portion inside the capture disk on looping paths.
+      if (first_capture > 0 && error <= first_capture && distance(pose, at(b)) > first_capture)
+        break;
     }
     return best;
   }

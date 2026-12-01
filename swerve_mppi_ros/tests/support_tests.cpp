@@ -152,6 +152,18 @@ int main()
     for (int i = 1; i <= 100; ++i) path.local({1 + i * .01, .4, 0});
     path.local({2, 0, 0});
     check(path.progress_arc() > 1.99, "rejoin after a lateral detour");
+    // The outbound leg is within capture range and a later lap passes even closer.
+    std::vector<Pose> lap;
+    for (int i = 0; i <= 180; ++i) {
+      const double a = i * swerve_chassis_core::pi / 90.;
+      lap.push_back({std::sin(a), 1 - std::cos(a) + .05 * (1 - a / (2 * swerve_chassis_core::pi)), 0});
+    }
+    path.set(lap);
+    path.local(lap.front());
+    path.local({0, -4, 0});
+    path.local({0, -8, 0});
+    path.local({0, 0, 0});
+    check(path.progress_arc() < .1, "rejoin the earliest nearby lap");
     CostmapCritic critic;
     std::uint8_t bytes[] = {0, 254, 255, 253};
     Input input;

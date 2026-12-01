@@ -80,7 +80,8 @@ public:
     // an unreached mandatory corner; nearby future loops remain outside it.
     double corner = view.next_corner(progress_arc_);
     if (
-      corner <= progress_arc_ + travel_budget_ + .015 && corner < view.length() - 1e-5 &&
+      !detached_ && corner <= progress_arc_ + travel_budget_ + .015 &&
+      corner < view.length() - 1e-5 &&
       distance(pose, view.at(corner)) < .015 && std::hypot(velocity.vx, velocity.vy) < .04) {
       travel_budget_ = std::max(0., travel_budget_ - (corner - progress_arc_));
       progress_arc_ = corner;
@@ -89,8 +90,8 @@ public:
     corner = view.next_corner(progress_arc_);
     if (corner < view.length() - 1e-5 && distance(pose, view.at(corner)) > .015)
       hi = std::min(hi, std::max(progress_arc_, corner - 1e-4));
-    const auto projected = view.match(pose, progress_arc_, hi);
     const double capture_distance = detached_ ? .06 : .10;
+    const auto projected = view.match(pose, progress_arc_, hi, detached_ ? capture_distance : 0.);
     detached_ = projected.error > capture_distance;
     if (!detached_) {
       travel_budget_ = std::max(0., travel_budget_ - (projected.arc - progress_arc_));
