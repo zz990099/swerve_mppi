@@ -63,6 +63,17 @@ int main()
     Model model(c);
     State state;
     state.generator.valid = true;
+    Config limited = c;
+    limited.max_speed = .2;
+    Model limited_model(limited);
+    State moving = state;
+    moving.requested = {.8, 0, 0};
+    const auto braking = limited_model.condition({.2, 0, 0}, moving.requested, {}, .05);
+    check(std::abs(braking.vx - .755) < 1e-9, "speed zone entry respects request slew");
+    const auto braking_trace = limited_model.rollout(moving, {braking});
+    check(
+      braking_trace.valid && std::abs(braking_trace.controls.front().vx - braking.vx) < 1e-9,
+      "rollout preserves conditioned zone-entry request");
     std::vector<Pose> coupled{{0, 0, 0}, {1, 0, .8}};
     Config slower = c;
     slower.steering_time_constant *= 2;

@@ -188,6 +188,7 @@ TEST_F(Nav2PluginTest, RequestSlewUsesPublishedOutputWhenFeedbackLags)
     // Re-publish a fresh actuator snapshot carrying an old accepted request.
     observed.requested_velocity = geometry_msgs::msg::Twist{};
     if (i) observed.requested_velocity.linear.x = -0.2;
+    if (i == 2) controller->setPlan(path({{0, 0, 0}, {-1, 0, 0}}));
     const auto current = compute();
     if (i) {
       const double dt = seconds(current.header.stamp) - seconds(previous.header.stamp);

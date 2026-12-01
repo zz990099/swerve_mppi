@@ -145,6 +145,13 @@ int main()
     check(!path.goal_active(), "transition rejoin cannot jump to the coincident final leg");
     path.recover({.8, .02, 0});
     check(path.remaining() > 3., "transition rejoin cannot cross an unreached mandatory corner");
+    path.set({{0, 0, 0}, {10, 0, 0}});
+    for (int i = 0; i <= 100; ++i) path.local({i * .01, .05, 0});
+    check(path.progress_arc() > .99, "parallel tracking with five centimetres offset");
+    path.local({1, .4, 0});
+    for (int i = 1; i <= 100; ++i) path.local({1 + i * .01, .4, 0});
+    path.local({2, 0, 0});
+    check(path.progress_arc() > 1.99, "rejoin after a lateral detour");
     CostmapCritic critic;
     std::uint8_t bytes[] = {0, 254, 255, 253};
     Input input;
@@ -178,6 +185,10 @@ int main()
     costs = {0};
     footprint.score({input, config}, {swept}, costs);
     check(!std::isfinite(costs[0]), "footprint edge collision away from center");
+    cells[10 * 20 + 12] = 253;
+    costs = {0};
+    footprint.score({input, config}, {swept}, costs);
+    check(std::isfinite(costs[0]), "footprint edge may enter the inscribed inflation band");
     cells.assign(400, 0);
     costs = {0};
     footprint.score({input, config}, {swept}, costs);
