@@ -156,7 +156,8 @@ int main()
     std::vector<Pose> lap;
     for (int i = 0; i <= 180; ++i) {
       const double a = i * swerve_chassis_core::pi / 90.;
-      lap.push_back({std::sin(a), 1 - std::cos(a) + .05 * (1 - a / (2 * swerve_chassis_core::pi)), 0});
+      lap.push_back(
+        {std::sin(a), 1 - std::cos(a) + .05 * (1 - a / (2 * swerve_chassis_core::pi)), 0});
     }
     path.set(lap);
     path.local(lap.front());

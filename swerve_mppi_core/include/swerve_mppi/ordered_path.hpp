@@ -81,8 +81,8 @@ public:
     double corner = view.next_corner(progress_arc_);
     if (
       !detached_ && corner <= progress_arc_ + travel_budget_ + .015 &&
-      corner < view.length() - 1e-5 &&
-      distance(pose, view.at(corner)) < .015 && std::hypot(velocity.vx, velocity.vy) < .04) {
+      corner < view.length() - 1e-5 && distance(pose, view.at(corner)) < .015 &&
+      std::hypot(velocity.vx, velocity.vy) < .04) {
       travel_budget_ = std::max(0., travel_budget_ - (corner - progress_arc_));
       progress_arc_ = corner;
     }
