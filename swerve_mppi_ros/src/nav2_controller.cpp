@@ -50,6 +50,7 @@ struct Nav2Controller::Runtime
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap;
   Config config, baseline;
   Critics critics;
+  std::shared_ptr<CostmapCritic> collision;
   std::unique_ptr<swerve_mppi::Controller> controller;
   PathHandler path;
   std::unique_ptr<ReferenceProfile> speed_reference;
@@ -154,11 +155,8 @@ struct Nav2Controller::Runtime
     double weight = parameter<double>("costmap_weight", 5);
     bool unknown = parameter<bool>("unknown_is_obstacle", true);
     if (map_enabled) {
-      double radius = 0;
-      for (const auto & point : costmap->getRobotFootprint())
-        radius = std::max(radius, std::hypot(point.x, point.y));
-      if (radius <= 0) throw std::invalid_argument("nonempty robot footprint required");
-      critics.push_back(std::make_shared<CostmapCritic>(weight, unknown, radius));
+      collision = std::make_shared<CostmapCritic>(weight, unknown);
+      critics.push_back(collision);
     }
     baseline = config;
     controller = std::make_unique<swerve_mppi::Controller>(config, critics);
@@ -470,6 +468,9 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     }
     std::vector<std::uint8_t> grid;
     if (r.map_enabled) {
+      std::vector<CostmapCritic::Point> footprint;
+      for (const auto & p : r.costmap->getRobotFootprint()) footprint.push_back({p.x, p.y});
+      r.collision->set_footprint(std::move(footprint));
       auto map = r.costmap->getCostmap();
       std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> map_lock(*map->getMutex());
       const auto width = map->getSizeInCellsX(), height = map->getSizeInCellsY();

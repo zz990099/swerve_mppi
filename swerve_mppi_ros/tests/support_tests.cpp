@@ -202,6 +202,18 @@ int main()
     costs = {0};
     footprint.score({input, config}, {swept}, costs);
     check(!std::isfinite(costs[0]), "new obstacle immediately disables empty map fast path");
+    CostmapCritic rectangle;
+    rectangle.set_footprint({{-.45, -.08}, {.45, -.08}, {.45, .08}, {-.45, .08}});
+    costs = {0};
+    rectangle.score({input, config}, {swept}, costs);
+    check(!std::isfinite(costs[0]), "lethal cell inside a polygon");
+    cells[10 * 20 + 12] = 0;
+    cells[13 * 20 + 13] = 254;
+    swept.states.resize(2);
+    swept.states[1].pose = {0, 0, 1.5707963267948966};
+    costs = {0};
+    rectangle.score({input, config}, {swept}, costs);
+    check(!std::isfinite(costs[0]), "corner swept by in-place rotation");
     input.state.generator.valid = true;
     input.path = {{0, 0, 0}, {.5, 0, 0}};
     input.goal = input.path.back();
