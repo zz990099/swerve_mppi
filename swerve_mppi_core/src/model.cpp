@@ -12,9 +12,13 @@ Model::Model(Config config) : config_(config), generator_(config.geometry, confi
 }
 Velocity Model::project(Velocity v) const
 {
+  return project(v, config_.max_speed);
+}
+Velocity Model::project(Velocity v, double linear_limit) const
+{
   if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) return {};
   double ratio = std::min(
-    {1.0, config_.max_speed / std::max(1e-12, std::hypot(v.vx, v.vy)),
+    {1.0, linear_limit / std::max(1e-12, std::hypot(v.vx, v.vy)),
      config_.max_yaw_rate / std::max(1e-12, std::abs(v.wz))});
   // A zero translation cap still permits an in-place rotation.
   if (std::hypot(v.vx, v.vy) < 1e-12)
@@ -35,7 +39,7 @@ Velocity Model::condition(
     dt <= 0 || dt > 1)
     throw std::invalid_argument("invalid request conditioning input");
   desired = project(desired);
-  previous = project(previous);
+  previous = project(previous, config_.limits.linear_speed);
   if (std::hypot(previous.vx, previous.vy) + .3 * std::abs(previous.wz) > .03) {
     const auto old =
       chassis::inverse(config_.geometry, {previous.vx, previous.vy, previous.wz}, reference);
@@ -128,7 +132,9 @@ Trajectory Model::rollout(const State & initial, const std::vector<Velocity> & c
         out.rejection = Rejection::InvalidControl;
         return out;
       }
-      u = project(u);
+      // During speed-zone entry a conditioned request may still exceed the new target.
+      const double current_speed = std::hypot(s.requested.vx, s.requested.vy);
+      u = project(u, std::min(config_.limits.linear_speed, std::max(config_.max_speed, current_speed)));
       for (int tick = 0; tick < ticks; ++tick) {
         const chassis::Joints measured{s.steering, s.wheel_speeds};
         auto result = generator_.step({u.vx, u.vy, u.wz}, measured, s.generator, dt);

@@ -17,6 +17,7 @@ public:
   Trajectory rollout(const State & initial, const std::vector<Velocity> & controls) const;
 
 private:
+  Velocity project(Velocity velocity, double linear_limit) const;
   Config config_;
   swerve_chassis_core::Generator generator_;
 };
