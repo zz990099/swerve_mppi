@@ -326,6 +326,8 @@ TEST_F(Nav2PluginTest, TerminalHoldUsesActiveGoalCheckerTolerances)
   constexpr Pose outside_strict{.965, 0, swerve_chassis_core::pi / 60};
   constexpr Pose inside_strict{.99, 0, .01};
   auto request_at = [&](Pose current) {
+    // Each tolerance probe starts a new task with a stationary chassis.
+    EXPECT_TRUE(controller->cancel());
     observed.requested_velocity = geometry_msgs::msg::Twist{};
     controller->setPlan(path({current, target}));
     const auto cmd = compute(current).twist;
