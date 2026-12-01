@@ -360,7 +360,9 @@ void Nav2Controller::setPlan(const nav_msgs::msg::Path & message)
 {
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
-  r.stop();
+  if (r.controller) r.controller->reset();
+  r.previous_reference_speed.reset();
+  r.previous_longitudinal_request.reset();
   r.path = PathHandler{};
   r.speed_reference.reset();
   try {
@@ -430,17 +432,10 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     input.state.pose = pose(r.transform(current, r.global_frame).pose);
     (void)velocity(speed);  // Validate Nav2 velocity; wheel feedback anchors actuator prediction.
     input.dt = dt;
-    const auto previous_section = r.path.section();
     bool preview_reaches_goal = false;
     const auto local = r.path.local(
       pose(r.transform(current, r.plan_frame).pose), 3.0, input.state.velocity,
       &preview_reaches_goal);
-    if (r.path.section() != previous_section) {
-      r.controller->reset();
-      r.speed_reference = std::make_unique<ReferenceProfile>(r.path.section_points(), r.config);
-      r.previous_reference_speed.reset();
-      input.previous_longitudinal_request.reset();
-    }
     input.speed_preview = {
       r.speed_reference.get(), r.path.progress_arc(), r.previous_reference_speed};
     auto transform_path_pose = [&](Pose p) {
