@@ -1,0 +1,28 @@
+site_name: Swerve MPPI
+repo_url: https://github.com/zz990099/swerve_mppi
+edit_uri: edit/main/docs/
+strict: true
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn
+nav:
+  - Overview: index.md
+  - Install: install.md
+  - Integration:
+      - Nav2 and chassis: ROS.md
+      - Configuration: configuration.md
+      - Architecture: architecture.md
+      - Migration: migration.md
+  - Verification:
+      - Build and simulation tests: VALIDATION.md
+      - Trajectory cases: TRAJECTORY_CASES.md
+      - Map frame: MAP_FRAME_VALIDATION.md
+  - Development records:
+      - Geometric heading: GEOMETRIC_HEADING.md
+      - Terminal yaw: GEOMETRIC_PATH_TERMINAL_YAW.md
+      - Motion stagnation: MOTION_STAGNATION_FIX.md
+      - Tracking quality: TRACKING_QUALITY_2026-10-28.md
+      - A/B implementation: AB_IMPLEMENTATION.md

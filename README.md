@@ -1,41 +1,19 @@
-# Continuous Swerve MPPI
+# Swerve MPPI
 
-A C++17 sampling controller for four independent steering/drive modules. The
-optimizer samples body-frame `(vx, vy, wz)` sequences, predicts actuator execution
-using `swerve_chassis_core`, and returns a body velocity through Nav2's ordinary
-FollowPath velocity chain. No discrete motion modes or mode handshake remain.
+A C++17 sampling controller for independent four-wheel steering and drive.
+It predicts actuator execution with `swerve_chassis_core` and outputs continuous
+body-frame velocity commands through Nav2 FollowPath.
 
-Packages:
-- `swerve_mppi_core`: ROS-free optimizer, shared-chassis prediction and critics.
-- `swerve_mppi_ros`: Nav2 Controller and OrderedGoalChecker plugins.
+| Component | Supported environment |
+| --- | --- |
+| Nav2 integration | ROS 2 Jazzy on Ubuntu 24.04 amd64 and arm64 |
+| Simulation | Gazebo Harmonic. Full 32-case and 100 m benchmarks on amd64. FollowPath smoke test on arm64. |
+| Core library | Standalone CMake and C++17 |
 
-## Dependencies and build
+Start with the [installation guide](docs/install.md). It covers the pinned
+chassis dependency, a clean Jazzy build, and the Gazebo demo. The
+[documentation index](docs/index.md) links to controller configuration, Nav2
+integration, migration, and reproducible tests.
 
-The exact compatible chassis revision is recorded in `dependencies.repos`.
-Place both repositories beneath your ROS workspace `src/`, then:
-
-```bash
-rosdep install --from-paths src --ignore-src -r -y
-colcon build --packages-up-to swerve_mppi_ros --cmake-args -DCMAKE_BUILD_TYPE=Release
-source install/setup.bash
-ros2 launch swerve_mppi_ros demo.launch.py headless:=true
-```
-
-The supplied launch and physical CI target **ROS 2 Jazzy / Gazebo Harmonic**.
-Humble Nav2 is not claimed supported by this plugin build: its interface/config
-must be validated separately. The chassis itself has its own Humble CI.
-
-Standalone build first installs `swerve_chassis_core`, then supplies its prefix:
-
-```bash
-cmake -S swerve_mppi_core -B build -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH=/path/to/chassis/install
-cmake --build build -j2
-ctest --test-dir build --output-on-failure
-```
-
-Version 1.0 intentionally removes the old mode API and changes drive speeds from
-wheel-rim m/s to joint rad/s. Existing external callers must supply a valid
-execution snapshot, measured joints and matching physical configuration.
-
-[Architecture](ARCHITECTURE.md) · [ROS contract](docs/ROS.md) · [Validation](docs/VALIDATION.md)
+[CI results](https://github.com/zz990099/swerve_mppi/actions) ·
+[Releases](https://github.com/zz990099/swerve_mppi/releases)

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>swerve_mppi_core</name><version>1.0.0</version>
-  <description>ROS-independent mode-aware MPPI velocity control.</description>
+  <description>ROS-independent continuous swerve MPPI velocity control.</description>
   <maintainer email="86543200+zz990099@users.noreply.github.com">zz990099</maintainer>
   <license>LicenseRef-Unspecified</license>
   <buildtool_depend>cmake</buildtool_depend>
