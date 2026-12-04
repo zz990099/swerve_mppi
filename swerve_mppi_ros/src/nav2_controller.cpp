@@ -20,14 +20,14 @@ namespace
 {
 std::optional<GoalPoseTolerance> goal_pose_tolerance(nav2_core::GoalChecker * checker)
 {
-  if (!checker) return std::nullopt;
+  if (!checker) {return std::nullopt;}
   geometry_msgs::msg::Pose pose_tolerance;
   geometry_msgs::msg::Twist velocity_tolerance;
-  if (!checker->getTolerances(pose_tolerance, velocity_tolerance)) return std::nullopt;
+  if (!checker->getTolerances(pose_tolerance, velocity_tolerance)) {return std::nullopt;}
   try {
     const auto planar = pose(pose_tolerance);
     const GoalPoseTolerance tolerance{std::min(planar.x, planar.y), planar.yaw};
-    if (tolerance.valid()) return tolerance;
+    if (tolerance.valid()) {return tolerance;}
   } catch (const std::invalid_argument &) {
     // A checker may omit planar pose tolerances. Resume terminal tracking.
   }
@@ -42,7 +42,7 @@ struct Nav2Controller::Runtime
   rclcpp_lifecycle::LifecycleNode::SharedPtr node() const
   {
     auto owner = parent.lock();
-    if (!owner) throw nav2_core::ControllerException("Nav2 parent node expired");
+    if (!owner) {throw nav2_core::ControllerException("Nav2 parent node expired");}
     return owner;
   }
   std::string name, global_frame, body_frame, plan_frame;
@@ -69,7 +69,7 @@ struct Nav2Controller::Runtime
     diagnostics;
   rclcpp::Subscription<swerve_chassis_msgs::msg::ChassisState>::SharedPtr states;
 
-  template <class T>
+  template<class T>
   T parameter(const std::string & key, T value)
   {
     const auto full = name + "." + key;
@@ -82,7 +82,7 @@ struct Nav2Controller::Runtime
   }
   void parameters()
   {
-    auto number = [&](const char * key, double & value) { value = parameter<double>(key, value); };
+    auto number = [&](const char * key, double & value) {value = parameter<double>(key, value);};
     number("wheelbase", config.geometry.wheelbase);
     number("track_width", config.geometry.track_width);
     number("wheel_radius", config.geometry.radius);
@@ -118,28 +118,32 @@ struct Nav2Controller::Runtime
     number("noise_correlation", config.noise_correlation);
     number("temperature", config.temperature);
     local_path_length = parameter<double>("local_path_length", 3.0);
-    if (!std::isfinite(local_path_length) || local_path_length <= 0)
+    if (!std::isfinite(local_path_length) || local_path_length <= 0) {
       throw std::invalid_argument("local_path_length must be finite and positive");
+    }
     number("approach_distance", config.approach_distance);
     number("approach_gain", config.approach_gain);
     auto size = [&](const char * key, std::size_t & value) {
-      auto v = parameter<int>(key, static_cast<int>(value));
-      if (v < 1) throw std::invalid_argument(key);
-      value = static_cast<std::size_t>(v);
-    };
+        auto v = parameter<int>(key, static_cast<int>(value));
+        if (v < 1) {throw std::invalid_argument(key);}
+        value = static_cast<std::size_t>(v);
+      };
     size("horizon", config.horizon);
     size("samples", config.samples);
     size("iterations", config.iterations);
     config.seed = static_cast<std::uint32_t>(parameter<int>("seed", 42));
-    if (node()->has_parameter("controller_frequency"))
+    if (node()->has_parameter("controller_frequency")) {
       node()->get_parameter("controller_frequency", frequency);
+    }
     number("state_timeout", timeout);
     state_future_tolerance = duration_ns(parameter<double>("state_future_tolerance", .01));
     number("transform_tolerance", transform_tolerance);
     if (
       !std::isfinite(frequency) || frequency < 1 || frequency > 100 || !std::isfinite(timeout) ||
       timeout <= 0 || !std::isfinite(transform_tolerance) || transform_tolerance < 0)
+    {
       throw std::invalid_argument("invalid timing parameters");
+    }
     TrackingWeights weights;
     number("path_distance_weight", weights.path_distance);
     number("progress_weight", weights.progress);
@@ -167,8 +171,8 @@ struct Nav2Controller::Runtime
   geometry_msgs::msg::PoseStamped transform(
     geometry_msgs::msg::PoseStamped source, const std::string & frame)
   {
-    if (source.header.frame_id.empty()) throw nav2_core::ControllerTFError("missing pose frame");
-    if (source.header.frame_id == frame) return source;
+    if (source.header.frame_id.empty()) {throw nav2_core::ControllerTFError("missing pose frame");}
+    if (source.header.frame_id == frame) {return source;}
     try {
       const auto t = tf->lookupTransform(
         frame, source.header.frame_id, tf2::TimePointZero,
@@ -182,7 +186,7 @@ struct Nav2Controller::Runtime
   }
   void stop()
   {
-    if (controller) controller->reset();
+    if (controller) {controller->reset();}
     published_request.reset();
     previous_reference_speed.reset();
     previous_longitudinal_request.reset();
@@ -211,35 +215,36 @@ struct Nav2Controller::Runtime
     item.level = result.status == Status::Ok ? item.OK : item.WARN;
     item.message = "continuous tracking";
     for (const auto & p : std::vector<std::pair<std::string, std::string>>{
-           {"compute_ms", std::to_string(result.compute_ms)},
-           {"geometric_heading", std::to_string(result.geometric_heading)},
-           {"geometric_heading_strength", std::to_string(result.geometric_heading_strength)},
-           {"cost", std::to_string(result.cost)},
-           {"evaluated", std::to_string(result.evaluated)},
-           {"invalid_state", std::to_string(result.diagnostics.invalid_state)},
-           {"invalid_input", std::to_string(result.diagnostics.invalid_input)},
-           {"invalid_control", std::to_string(result.diagnostics.invalid_control)},
-           {"actuator_residual", std::to_string(result.diagnostics.actuator_residual)},
-           {"generator_error", std::to_string(result.diagnostics.generator_error)},
-           {"critic_rejected", std::to_string(result.diagnostics.critic_rejected)},
-           {"collision_rejected", std::to_string(result.diagnostics.collision_rejected)},
-           {"critic_errors", std::to_string(result.diagnostics.critic_errors)},
-           {"controller_errors", std::to_string(result.diagnostics.controller_errors)},
-           {"braking_selected", std::to_string(result.braking_selected)},
-           {"presteering", std::to_string(result.presteering)},
-           {"reference_speed", std::to_string(result.reference_speed)},
-           {"effective_samples", std::to_string(result.effective_samples)}}) {
+        {"compute_ms", std::to_string(result.compute_ms)},
+        {"geometric_heading", std::to_string(result.geometric_heading)},
+        {"geometric_heading_strength", std::to_string(result.geometric_heading_strength)},
+        {"cost", std::to_string(result.cost)},
+        {"evaluated", std::to_string(result.evaluated)},
+        {"invalid_state", std::to_string(result.diagnostics.invalid_state)},
+        {"invalid_input", std::to_string(result.diagnostics.invalid_input)},
+        {"invalid_control", std::to_string(result.diagnostics.invalid_control)},
+        {"actuator_residual", std::to_string(result.diagnostics.actuator_residual)},
+        {"generator_error", std::to_string(result.diagnostics.generator_error)},
+        {"critic_rejected", std::to_string(result.diagnostics.critic_rejected)},
+        {"collision_rejected", std::to_string(result.diagnostics.collision_rejected)},
+        {"critic_errors", std::to_string(result.diagnostics.critic_errors)},
+        {"controller_errors", std::to_string(result.diagnostics.controller_errors)},
+        {"braking_selected", std::to_string(result.braking_selected)},
+        {"presteering", std::to_string(result.presteering)},
+        {"reference_speed", std::to_string(result.reference_speed)},
+        {"effective_samples", std::to_string(result.effective_samples)}})
+    {
       diagnostic_msgs::msg::KeyValue value;
       value.key = p.first;
       value.value = p.second;
       item.values.push_back(value);
     }
     auto add = [&](const std::string & key, double number) {
-      diagnostic_msgs::msg::KeyValue value;
-      value.key = key;
-      value.value = std::to_string(number);
-      item.values.push_back(value);
-    };
+        diagnostic_msgs::msg::KeyValue value;
+        value.key = key;
+        value.value = std::to_string(number);
+        item.values.push_back(value);
+      };
     add("noise_scale", result.noise_scale);
     add("reorientation_active", result.reorientation_active);
     add("reference_limit", result.reference_limit);
@@ -252,7 +257,7 @@ struct Nav2Controller::Runtime
     for (std::size_t i = 0; i < result.candidates.size(); ++i) {
       const std::string prefix =
         std::array<std::string, 6>{"mean", "fresh", "brake", "slow", "recovery", "selected"}[i] +
-        "_";
+      "_";
       const auto & d = result.candidates[i];
       add(prefix + "valid", d.valid);
       add(prefix + "cost", d.total);
@@ -269,7 +274,8 @@ struct Nav2Controller::Runtime
     diagnostics->publish(msg);
   }
 };
-Nav2Controller::Nav2Controller() : runtime_(std::make_unique<Runtime>()) {}
+Nav2Controller::Nav2Controller()
+: runtime_(std::make_unique<Runtime>()) {}
 Nav2Controller::~Nav2Controller() = default;
 void Nav2Controller::configure(
   const rclcpp_lifecycle::LifecycleNode::WeakPtr & parent, std::string name,
@@ -278,7 +284,7 @@ void Nav2Controller::configure(
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
   r.parent = parent;
-  if (parent.expired() || !tf || !costmap) throw std::invalid_argument("missing Nav2 resources");
+  if (parent.expired() || !tf || !costmap) {throw std::invalid_argument("missing Nav2 resources");}
   r.name = std::move(name);
   r.tf = std::move(tf);
   r.costmap = std::move(costmap);
@@ -292,7 +298,7 @@ void Nav2Controller::configure(
     r.parameter<std::string>("state_topic", "chassis_controller/state"), rclcpp::SensorDataQoS(),
     [&r](const swerve_chassis_msgs::msg::ChassisState & msg) {
       std::lock_guard<std::mutex> guard(r.mutex);
-      if (msg.header.frame_id != r.body_frame) return;
+      if (msg.header.frame_id != r.body_frame) {return;}
       try {
         auto f = feedback(msg, r.config);
         const auto stamp = stamp_ns(msg.header.stamp);
@@ -308,11 +314,12 @@ void Nav2Controller::configure(
         // still expire the retained state and detect actual clock rewinds.
         if (
           stamp - now > r.state_future_tolerance ||
-          feedback_time - now > r.state_future_tolerance) {
-          if (f.fault) r.measured.reset();  // A reported fault must still stop control.
+          feedback_time - now > r.state_future_tolerance)
+        {
+          if (f.fault) {r.measured.reset();} // A reported fault must still stop control.
           return;
         }
-        if (r.measured && stamp <= r.state_stamp) return;
+        if (r.measured && stamp <= r.state_stamp) {return;}
         r.measured = f;
         r.state_stamp = stamp;
         r.feedback_stamp = feedback_time;
@@ -363,17 +370,18 @@ void Nav2Controller::setPlan(const nav_msgs::msg::Path & message)
 {
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
-  if (r.controller) r.controller->reset();
+  if (r.controller) {r.controller->reset();}
   r.previous_reference_speed.reset();
   r.previous_longitudinal_request.reset();
   r.path = PathHandler{};
   r.speed_reference.reset();
   try {
-    if (message.header.frame_id.empty()) throw std::invalid_argument("path frame is missing");
+    if (message.header.frame_id.empty()) {throw std::invalid_argument("path frame is missing");}
     std::vector<Pose> candidate;
     for (const auto & p : message.poses) {
-      if (!p.header.frame_id.empty() && p.header.frame_id != message.header.frame_id)
+      if (!p.header.frame_id.empty() && p.header.frame_id != message.header.frame_id) {
         throw std::invalid_argument("mixed path frames");
+      }
       candidate.push_back(pose(p.pose));
     }
     r.path.set(std::move(candidate));
@@ -392,16 +400,17 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
   std::lock_guard<std::mutex> lock(r.mutex);
   auto ordered = dynamic_cast<OrderedGoalChecker *>(goal_checker);
   try {
-    if (!r.active || !r.controller) throw nav2_core::ControllerException("MPPI is inactive");
-    if (r.path.empty()) throw nav2_core::InvalidPath("no path");
+    if (!r.active || !r.controller) {throw nav2_core::ControllerException("MPPI is inactive");}
+    if (r.path.empty()) {throw nav2_core::InvalidPath("no path");}
     const auto control_stamp = r.node()->now();
     const double now = control_stamp.seconds();
     const double dt = r.last_time > 0 ? now - r.last_time : 1 / r.frequency;
     r.last_time = now;
-    if (dt <= 0 || dt > 1) throw nav2_core::NoValidControl("control clock discontinuity");
-    if (!r.measured) throw nav2_core::NoValidControl("chassis state is missing");
-    if (!r.measured->feedback_valid)
+    if (dt <= 0 || dt > 1) {throw nav2_core::NoValidControl("control clock discontinuity");}
+    if (!r.measured) {throw nav2_core::NoValidControl("chassis state is missing");}
+    if (!r.measured->feedback_valid) {
       throw nav2_core::NoValidControl("chassis reports invalid feedback");
+    }
     const auto feedback_age_ns = control_stamp.nanoseconds() - r.feedback_stamp;
     const auto state_age_ns = control_stamp.nanoseconds() - r.state_stamp;
     const double feedback_age = feedback_age_ns * 1e-9;
@@ -410,15 +419,17 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     if (
       feedback_age_ns < -r.state_future_tolerance || feedback_age > r.timeout ||
       state_age_ns < -r.state_future_tolerance || state_age > r.timeout || receipt_age > r.timeout)
+    {
       throw nav2_core::NoValidControl(
         "chassis state age is out of range (feedback/state/receipt s: " +
         std::to_string(feedback_age) + "/" + std::to_string(state_age) + "/" +
         std::to_string(receipt_age) + ")");
+    }
     geometry_msgs::msg::TwistStamped out;
     out.header.stamp = control_stamp;
     out.header.frame_id = r.body_frame;
     if (r.measured->fault) {
-      if (ordered) ordered->setReady(false);
+      if (ordered) {ordered->setReady(false);}
       r.controller->reset();
       r.published_request.reset();
       r.previous_reference_speed.reset();
@@ -430,7 +441,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     // Feedback may still describe an older accepted command. Slew the next
     // published request from our actual previous output, while retaining the
     // measured generator snapshot as the actuator prediction initial state.
-    if (r.published_request) input.state.requested = *r.published_request;
+    if (r.published_request) {input.state.requested = *r.published_request;}
     input.previous_longitudinal_request = r.previous_longitudinal_request;
     input.state.pose = pose(r.transform(current, r.global_frame).pose);
     (void)velocity(speed);  // Validate Nav2 velocity; wheel feedback anchors actuator prediction.
@@ -442,12 +453,14 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     input.speed_preview = {
       r.speed_reference.get(), r.path.progress_arc(), r.previous_reference_speed};
     auto transform_path_pose = [&](Pose p) {
-      geometry_msgs::msg::PoseStamped source;
-      source.header.frame_id = r.plan_frame;
-      source.pose = pose_message(p);
-      return pose(r.transform(source, r.global_frame).pose);
-    };
-    for (auto p : local) input.path.push_back(transform_path_pose(p));
+        geometry_msgs::msg::PoseStamped source;
+        source.header.frame_id = r.plan_frame;
+        source.pose = pose_message(p);
+        return pose(r.transform(source, r.global_frame).pose);
+      };
+    for (auto p : local) {
+      input.path.push_back(transform_path_pose(p));
+    }
     input.goal = transform_path_pose(r.path.tracking_goal());
     input.goal_active = r.path.tracking_goal_active(r.config.approach_distance);
     input.preview_reaches_goal = preview_reaches_goal;
@@ -455,9 +468,9 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
       const auto tolerance = goal_pose_tolerance(goal_checker);
       input.allow_terminal_hold = tolerance.has_value();
       if (tolerance) {
-        if (ordered)
+        if (ordered) {
           input.goal_tolerance = *tolerance;
-        else {
+        } else {
           input.goal_tolerance.position =
             std::min(input.goal_tolerance.position, tolerance->position);
           input.goal_tolerance.yaw = std::min(input.goal_tolerance.yaw, tolerance->yaw);
@@ -467,35 +480,42 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     std::vector<std::uint8_t> grid;
     if (r.map_enabled) {
       std::vector<CostmapCritic::Point> footprint;
-      for (const auto & p : r.costmap->getRobotFootprint()) footprint.push_back({p.x, p.y});
+      for (const auto & p : r.costmap->getRobotFootprint()) {
+        footprint.push_back({p.x, p.y});
+      }
       r.collision->set_footprint(std::move(footprint));
       auto map = r.costmap->getCostmap();
       std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> map_lock(*map->getMutex());
       const auto width = map->getSizeInCellsX(), height = map->getSizeInCellsY();
       const auto count = static_cast<std::size_t>(width) * height;
-      if (!count) throw nav2_core::NoValidControl("empty local costmap");
+      if (!count) {throw nav2_core::NoValidControl("empty local costmap");}
       grid.assign(map->getCharMap(), map->getCharMap() + count);
-      input.map = {grid.data(),      width, height, map->getResolution(), map->getOriginX(),
-                   map->getOriginY()};
+      input.map = {grid.data(), width, height, map->getResolution(), map->getOriginX(),
+        map->getOriginY()};
     }
     auto result = r.controller->compute(input);
-    if (result.completed_transition) r.path.recover(pose(r.transform(current, r.plan_frame).pose));
+    if (result.completed_transition) {
+      r.path.recover(pose(r.transform(current, r.plan_frame).pose));
+    }
     if (r.published_request && result.status == Status::Ok) {
       const double available = command_interval(
         r.node()->now().seconds(), r.last_return_time, *r.published_request, *r.measured);
-      if (available < input.dt && !r.controller->retime(input, available, result))
+      if (available < input.dt && !r.controller->retime(input, available, result)) {
         throw nav2_core::NoValidControl("retimed MPPI request failed validation");
+      }
     }
     r.report(result);
-    if (result.status != Status::Ok)
+    if (result.status != Status::Ok) {
       throw nav2_core::NoValidControl("MPPI found no usable control");
+    }
     out.twist = twist(result.command.velocity);
-    if (ordered)
+    if (ordered) {
       ordered->setReady(
         input.reaches_goal() && r.path.goal_active(r.config.approach_distance) &&
           std::hypot(result.command.velocity.vx, result.command.velocity.vy) < 1e-4 &&
           std::abs(result.command.velocity.wz) < 1e-4,
         transform_path_pose(r.path.goal()));
+    }
     out.header.stamp = r.node()->now();
     const double publication = seconds(out.header.stamp);
     r.previous_longitudinal_request = longitudinal_request_sample(
@@ -507,11 +527,11 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     r.last_return_time = publication;
     return out;
   } catch (const nav2_core::ControllerException &) {
-    if (ordered) ordered->setReady(false);
+    if (ordered) {ordered->setReady(false);}
     r.stop();
     throw;
   } catch (const std::exception & e) {
-    if (ordered) ordered->setReady(false);
+    if (ordered) {ordered->setReady(false);}
     r.stop();
     throw nav2_core::NoValidControl(e.what());
   }
@@ -520,15 +540,18 @@ void Nav2Controller::setSpeedLimit(const double & limit, const bool & percentage
 {
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
-  if (!std::isfinite(limit) || limit < 0 || (percentage && limit > 100))
+  if (!std::isfinite(limit) || limit < 0 || (percentage && limit > 100)) {
     throw nav2_core::ControllerException("invalid Nav2 speed limit");
+  }
   r.config = r.baseline;
-  if (limit != nav2_costmap_2d::NO_SPEED_LIMIT)
+  if (limit != nav2_costmap_2d::NO_SPEED_LIMIT) {
     r.config.max_speed =
       std::min(r.baseline.max_speed, percentage ? r.baseline.max_speed * limit / 100 : limit);
-  if (r.controller) r.controller = std::make_unique<swerve_mppi::Controller>(r.config, r.critics);
-  if (!r.path.empty())
+  }
+  if (r.controller) {r.controller = std::make_unique<swerve_mppi::Controller>(r.config, r.critics);}
+  if (!r.path.empty()) {
     r.speed_reference = std::make_unique<ReferenceProfile>(r.path.section_points(), r.config);
+  }
 }
 bool Nav2Controller::cancel()
 {

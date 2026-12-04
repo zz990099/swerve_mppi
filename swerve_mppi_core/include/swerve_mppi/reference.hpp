@@ -20,9 +20,9 @@ struct HeadingMatch
 inline HeadingMatch match_geometric_heading(double yaw, double tangent, const Config & config)
 {
   auto loss = [&](double error) {
-    const double x = std::abs(error) / config.geometric_heading_scale;
-    return x <= 1 ? x * x : 2 * x - 1;
-  };
+      const double x = std::abs(error) / config.geometric_heading_scale;
+      return x <= 1 ? x * x : 2 * x - 1;
+    };
   const double forward = wrap_angle(tangent - yaw);
   const double forward_loss = loss(forward);
   if (config.geometric_heading_allow_reverse) {
@@ -66,15 +66,18 @@ public:
     entry_speed_(preview.previous_speed.value_or(0.) + acceleration_ * dt)
   {
     validate(config_);
-    if (points.empty() || points.size() > 4096 || !std::isfinite(path_.length()))
+    if (points.empty() || points.size() > 4096 || !std::isfinite(path_.length())) {
       throw std::invalid_argument("invalid reference path");
+    }
     if (
       !std::isfinite(preview_.start_arc) || preview_.start_arc < 0 ||
       (preview_.previous_speed &&
-       (!std::isfinite(*preview_.previous_speed) || *preview_.previous_speed < 0)))
+      (!std::isfinite(*preview_.previous_speed) || *preview_.previous_speed < 0)))
+    {
       throw std::invalid_argument("invalid speed preview");
-    for (std::size_t i = 1; i + 1 < points.size(); ++i)
-      if (path_.turn(i) >= PathView::stop_angle) corners_.push_back(path_.vertex_arc(i));
+    }
+    for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+      if (path_.turn(i) >= PathView::stop_angle) {corners_.push_back(path_.vertex_arc(i));}}
     // The stop/reorientation controller restarts from a cropped outgoing leg.
     // A shared stationary knot must not pin its target speed after the stop.
     if (preview_.plan && preview_.plan->near_corner(preview_.start_arc + entry_arc_)) {
@@ -84,11 +87,11 @@ public:
     auto count =
       static_cast<std::size_t>(std::clamp(std::ceil(path_.length() / .025 - 1e-9), 1., 4096.));
     s_.resize(count + 1);
-    for (std::size_t i = 0; i <= count; ++i) s_[i] = path_.length() * i / count;
+    for (std::size_t i = 0; i <= count; ++i) {s_[i] = path_.length() * i / count;}
     s_.insert(s_.end(), corners_.begin(), corners_.end());
     std::sort(s_.begin(), s_.end());
     s_.erase(
-      std::unique(s_.begin(), s_.end(), [](double a, double b) { return std::abs(a - b) < 1e-9; }),
+      std::unique(s_.begin(), s_.end(), [](double a, double b) {return std::abs(a - b) < 1e-9;}),
       s_.end());
     count = s_.size() - 1;
     speed_.resize(count + 1);
@@ -105,19 +108,20 @@ public:
         wheels[i] = swerve_chassis_core::inverse(config_.geometry, {u.vx, u.vy, u.wz}, previous);
         previous = wheels[i].steering;
       }
-      double cap = preview_.plan ? config_.max_speed
-                                 : path_.speed_limit(
+      double cap = preview_.plan ? config_.max_speed :
+        path_.speed_limit(
                                      s, config_.max_speed, config_.limits.linear_acceleration,
                                      config_.approach_gain, config_.limits.steering_rate);
       if (wheel_cap < cap) {
         cap = wheel_cap;
         reasons_[i] = 4;
       }
-      for (double corner : corners_)
+      for (double corner : corners_) {
         if (std::abs(s - corner) < 1e-8) {
           cap = 0;
           reasons_[i] = 8;
         }
+      }
       speed_[i] = cap;
     }
     // Both target rate and expected servo tracking error constrain arc speed.
@@ -126,13 +130,15 @@ public:
       .8 * config_.limits.tracking_tolerance / config_.steering_time_constant);
     for (std::size_t i = 1; i <= count; ++i) {
       const double ds = s_[i] - s_[i - 1];
-      if (ds < 1e-9) continue;
+      if (ds < 1e-9) {continue;}
       // Mandatory geometric corners are stop/reorientation events, not a
       // steering derivative to be spread into the incoming straight segment.
       if (std::any_of(corners_.begin(), corners_.end(), [&](double corner) {
-            return corner > s_[i - 1] + 1e-8 && corner <= s_[i] + 1e-8;
+          return corner > s_[i - 1] + 1e-8 && corner <= s_[i] + 1e-8;
           }))
+      {
         continue;
+      }
       double cap = config_.max_speed;
       if (!preview_.plan) {
         const auto & a = tangents[i - 1];
@@ -144,8 +150,8 @@ public:
       if (chassis_state) {
         for (std::size_t w = 0; w < 4; ++w) {
           const double delta = std::abs(wheels[i].steering[w] - wheels[i - 1].steering[w]);
-          if (delta <= swerve_chassis_core::pi / 2) continue;
-          if (branches_.empty() || branches_.back() != s_[i - 1]) branches_.push_back(s_[i - 1]);
+          if (delta <= swerve_chassis_core::pi / 2) {continue;}
+          if (branches_.empty() || branches_.back() != s_[i - 1]) {branches_.push_back(s_[i - 1]);}
           // A true branch change needs braking before reorientation. Bound
           // the signed wheel-speed change only in this measured local frame.
           const double dq = std::abs(wheels[i].speed[w] - wheels[i - 1].speed[w]) / ds;
@@ -180,13 +186,13 @@ public:
     // Shared immutable geometry is prepared once per compute, not per sample.
     // Uniform arc samples make the preference insensitive to waypoint density.
     headings_.reserve(s_.size());
-    for (double arc : s_) headings_.push_back(make_heading(arc));
+    for (double arc : s_) {headings_.push_back(make_heading(arc));}
   }
   ReferenceProfile(const ReferenceProfile &) = delete;
   ReferenceProfile & operator=(const ReferenceProfile &) = delete;
   double speed(double arc) const
   {
-    if (path_.length() < 1e-8) return 0;
+    if (path_.length() < 1e-8) {return 0;}
     return std::min(unreleased_speed(arc), release_limit(arc));
   }
   bool near_corner(double arc) const
@@ -204,12 +210,13 @@ public:
   // acceleration envelope=64, rate of release across control cycles=128.
   std::uint32_t limiting_reason(double arc) const
   {
-    if (release_limit(arc) < unreleased_speed(arc)) return 128;
+    if (release_limit(arc) < unreleased_speed(arc)) {return 128;}
     if (preview_.plan) {
       const double plan_speed = preview_.plan->speed(preview_.start_arc + arc);
-      if (preview_end_limit(arc) < std::min(plan_speed, knot_speed(arc))) return 1;
-      if (plan_speed <= knot_speed(arc))
+      if (preview_end_limit(arc) < std::min(plan_speed, knot_speed(arc))) {return 1;}
+      if (plan_speed <= knot_speed(arc)) {
         return preview_.plan->limiting_reason(preview_.start_arc + arc);
+      }
     }
     return knot_reason(arc);
   }
@@ -221,7 +228,7 @@ private:
   }
   double release_limit(double arc) const
   {
-    if (!preview_.previous_speed) return config_.max_speed;
+    if (!preview_.previous_speed) {return config_.max_speed;}
     return std::sqrt(
       entry_speed_ * entry_speed_ + 2 * acceleration_ * std::max(0., arc - entry_arc_));
   }
@@ -238,8 +245,8 @@ private:
   {
     auto it = std::upper_bound(s_.begin(), s_.end(), arc);
     const auto i = static_cast<std::size_t>(it - s_.begin());
-    if (!i) return speed_.front();
-    if (i >= s_.size()) return speed_.back();
+    if (!i) {return speed_.front();}
+    if (i >= s_.size()) {return speed_.back();}
     const double t = (arc - s_[i - 1]) / (s_[i] - s_[i - 1]);
     return speed_[i - 1] + t * (speed_[i] - speed_[i - 1]);
   }
@@ -247,16 +254,16 @@ private:
   {
     auto it = std::upper_bound(s_.begin(), s_.end(), arc);
     const auto i = static_cast<std::size_t>(it - s_.begin());
-    if (!i) return reasons_.front();
-    if (i >= s_.size()) return reasons_.back();
+    if (!i) {return reasons_.front();}
+    if (i >= s_.size()) {return reasons_.back();}
     return reasons_[i - 1] | reasons_[i];
   }
 
 public:
   double next_branch(double arc) const
   {
-    for (double branch : branches_)
-      if (branch >= arc - .025) return std::max(0., branch - arc);
+    for (double branch : branches_) {
+      if (branch >= arc - .025) {return std::max(0., branch - arc);}}
     return -1;
   }
   Velocity unit(double arc, double body_yaw) const
@@ -266,10 +273,11 @@ public:
     }
     double a = std::max(0., arc - .03), b = std::min(path_.length(), arc + .03);
     for (double corner : corners_) {
-      if (corner > arc + 1e-8)
+      if (corner > arc + 1e-8) {
         b = std::min(b, corner);
-      else
+      } else {
         a = std::max(a, corner);
+      }
     }
     const auto pa = path_.at(a), pb = path_.at(b);
     const double length = std::max(1e-9, distance(pa, pb));

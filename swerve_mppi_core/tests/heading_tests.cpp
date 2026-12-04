@@ -8,7 +8,7 @@
 using namespace swerve_mppi;
 void check(bool ok, const char * message)
 {
-  if (!ok) throw std::runtime_error(message);
+  if (!ok) {throw std::runtime_error(message);}
 }
 int main()
 {
@@ -16,7 +16,9 @@ int main()
     Config config;
     ReferenceProfile line({{0, 0, 2}, {5, 0, -2}}, config);
     std::vector<Pose> dense;
-    for (int i = 0; i <= 100; ++i) dense.push_back({.05 * i, 0, std::sin(i)});
+    for (int i = 0; i <= 100; ++i) {
+      dense.push_back({.05 * i, 0, std::sin(i)});
+    }
     ReferenceProfile resampled(dense, config);
     const auto straight = line.heading(2.);
     check(

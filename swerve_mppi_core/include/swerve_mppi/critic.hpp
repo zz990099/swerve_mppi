@@ -22,7 +22,7 @@ class Critic
 public:
   virtual ~Critic() = default;
   virtual void prepare(const CriticContext &) {}
-  virtual Rejection rejection_reason() const { return Rejection::Critic; }
+  virtual Rejection rejection_reason() const {return Rejection::Critic;}
   // Add costs for the whole batch. Infinity rejects a candidate.
   virtual void score(
     const CriticContext &, const std::vector<Trajectory> &, std::vector<double> & costs) const = 0;

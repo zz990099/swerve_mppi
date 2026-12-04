@@ -14,25 +14,28 @@ namespace
 class TrackingCritic final : public Critic
 {
 public:
-  explicit TrackingCritic(TrackingWeights w) : w_(w)
+  explicit TrackingCritic(TrackingWeights w)
+  : w_(w)
   {
     for (double x :
-         {w.path_distance, w.progress, w.goal_position, w.goal_heading, w.alignment_heading,
-          w.effort, w.smoothness, w.steering_change, w.consistency, w.reference_velocity,
-          w.presteering_alignment, w.longitudinal_jerk})
-      if (!std::isfinite(x) || x < 0) throw std::invalid_argument("invalid critic weight");
+      {w.path_distance, w.progress, w.goal_position, w.goal_heading, w.alignment_heading,
+        w.effort, w.smoothness, w.steering_change, w.consistency, w.reference_velocity,
+        w.presteering_alignment, w.longitudinal_jerk})
+    {
+      if (!std::isfinite(x) || x < 0) {throw std::invalid_argument("invalid critic weight");}}
   }
   void score(
     const CriticContext & c, const std::vector<Trajectory> & batch,
     std::vector<double> & costs) const override
   {
-    if (c.breakdown) c.breakdown->assign(batch.size(), {});
+    if (c.breakdown) {c.breakdown->assign(batch.size(), {});}
     PathView path(c.input.path);
     const auto start = path.start_match(c.input.state.pose);
     std::unique_ptr<ReferenceProfile> local_reference;
-    if (!c.reference)
+    if (!c.reference) {
       local_reference = std::make_unique<ReferenceProfile>(
         c.input.path, c.config, c.input.speed_preview, start.arc, c.input.dt, &c.input.state);
+    }
     const auto & reference = c.reference ? *c.reference : *local_reference;
     const double heading_scale =
       c.input.precise_heading ? std::min(.005, c.config.heading_scale) : c.config.heading_scale;
@@ -47,7 +50,7 @@ public:
     const bool use_jerk =
       w_.longitudinal_jerk > 0 && !terminal && !c.input.departure && path.length() > 1e-6 &&
       (!c.input.speed_preview.plan ||
-       !c.input.speed_preview.plan->near_corner(c.input.speed_preview.start_arc + start.arc)) &&
+      !c.input.speed_preview.plan->near_corner(c.input.speed_preview.start_arc + start.arc)) &&
       (checkpoint == path.length() || checkpoint - start.arc > c.config.approach_distance);
     const double jerk_scale = c.config.limits.linear_acceleration / c.config.model_dt;
     const bool allow_turn_first = !c.input.departure && prefers_heading_alignment(
@@ -58,7 +61,7 @@ public:
       use_jerk ? reference.unit(start.arc, c.input.state.pose.yaw) : Velocity{};
     for (std::size_t k = 0; k < batch.size(); ++k) {
       const auto & t = batch[k];
-      if (!t.valid || t.states.empty()) continue;
+      if (!t.valid || t.states.empty()) {continue;}
       TrackingCost detail;
       if (c.alignment_only && c.initial_intent) {
         const auto target = swerve_chassis_core::inverse(
@@ -74,28 +77,30 @@ public:
             norm * w_.alignment_heading *
             std::pow(
               wrap_angle(state.pose.yaw - c.input.state.pose.yaw) / c.config.heading_scale, 2);
-          for (std::size_t w = 0; w < 4; ++w)
+          for (std::size_t w = 0; w < 4; ++w) {
             detail.alignment += norm * w_.presteering_alignment *
-                                std::pow((target.steering[w] - state.steering[w]) / .5, 2) / 4;
+              std::pow((target.steering[w] - state.steering[w]) / .5, 2) / 4;
+          }
         }
         detail.effort = w_.steering_change * t.actuator_cost + w_.consistency * t.residual_cost;
         costs[k] += detail.path + detail.heading + detail.alignment + detail.effort;
-        if (c.breakdown) (*c.breakdown)[k] = detail;
+        if (c.breakdown) {(*c.breakdown)[k] = detail;}
         continue;
       }
       double duration = c.config.model_dt * t.controls.size(), progress = start.arc;
       double norm = 1. / std::max<std::size_t>(1, t.controls.size());
       detail.effort += (w_.steering_change * t.actuator_cost + w_.consistency * t.residual_cost) /
-                       std::max(.1, duration);
+        std::max(.1, duration);
       auto previous = c.input.state.requested;
       auto previous_longitudinal = c.input.previous_longitudinal_request.value_or(
         LongitudinalRequestSample{
-          previous.vx * initial_unit.vx + previous.vy * initial_unit.vy, std::nullopt, 0});
+            previous.vx * initial_unit.vx + previous.vy * initial_unit.vy, std::nullopt, 0});
       auto command_unit = initial_unit;
       PathMatch m = start;
       bool initial_alignment_done = false;
-      for (double v : c.input.state.wheel_speeds)
+      for (double v : c.input.state.wheel_speeds) {
         initial_alignment_done |= std::abs(v) >= c.config.limits.stopped_speed;
+      }
       for (std::size_t i = 1; i < t.states.size(); ++i) {
         const auto & s = t.states[i];
         m = path.match_ordered(
@@ -115,14 +120,15 @@ public:
         double target_speed = reference.speed(progress);
         double alignment_error = 0;
         bool stopped = true;
-        for (double v : s.wheel_speeds) stopped &= std::abs(v) < c.config.limits.stopped_speed;
-        if (!stopped) initial_alignment_done = true;
+        for (double v : s.wheel_speeds) {stopped &= std::abs(v) < c.config.limits.stopped_speed;}
+        if (!stopped) {initial_alignment_done = true;}
         if (stopped && target_speed > .01) {
           const auto request = swerve_chassis_core::inverse(
             c.config.geometry, {u.vx, u.vy, u.wz}, s.generator.command.steering);
           bool reorienting = false;
-          for (double v : request.speed)
+          for (double v : request.speed) {
             reorienting |= std::abs(v) > 2 * c.config.limits.stopped_speed;
+          }
           const auto alignment_intent =
             !initial_alignment_done && c.initial_intent ? *c.initial_intent : unit;
           const auto intent = swerve_chassis_core::inverse(
@@ -134,9 +140,10 @@ public:
             // A later stop in this rollout belongs to a future branch event;
             // charging that angle at every remaining step rewards parking
             // before the event. Its physical motion still incurs actuator cost.
-            if (!initial_alignment_done) alignment_error += std::pow(std::sin(error) / .5, 2) / 4;
-            if (reorienting && std::abs(error) > c.config.limits.tracking_tolerance)
+            if (!initial_alignment_done) {alignment_error += std::pow(std::sin(error) / .5, 2) / 4;}
+            if (reorienting && std::abs(error) > c.config.limits.tracking_tolerance) {
               target_speed = 0;  // Reference time pauses during necessary reorientation.
+            }
           }
         }
         const double excess_speed = std::max(0., along - target_speed);
@@ -149,7 +156,7 @@ public:
           const double acceleration = (speed - previous_longitudinal.speed) / dt;
           if (previous_longitudinal.acceleration) {
             const double normalized = (acceleration - *previous_longitudinal.acceleration) /
-                                      (.5 * (dt + previous_longitudinal.dt) * jerk_scale);
+              (.5 * (dt + previous_longitudinal.dt) * jerk_scale);
             // Give the command that will be published more weight than distant
             // rollout steps, which will be re-optimized next cycle.
             const double weight = i == 1 ? .25 + norm : norm;
@@ -161,7 +168,7 @@ public:
         double smooth =
           std::pow(
             std::hypot(u.vx - previous.vx, u.vy - previous.vy) /
-              (c.config.limits.linear_acceleration * dt),
+          (c.config.limits.linear_acceleration * dt),
             2) +
           std::pow((u.wz - previous.wz) / (c.config.limits.angular_acceleration * dt), 2);
         detail.path +=
@@ -171,21 +178,22 @@ public:
           // When forward is preferred, backing along the path remains feasible
           // but should not win a straight segment solely on immediate progress.
           const double reverse_progress =
-            allow_turn_first && !c.config.geometric_heading_allow_reverse && along > 0
-              ? 6 * std::max(0., -s.velocity.vx) / std::max(.2, c.config.max_speed)
-              : 0.;
+            allow_turn_first && !c.config.geometric_heading_allow_reverse && along > 0 ?
+            6 * std::max(0., -s.velocity.vx) / std::max(.2, c.config.max_speed) :
+            0.;
           detail.heading += norm * c.config.geometric_heading_weight * heading.strength *
-                            (match.loss + reverse_progress);
+            (match.loss + reverse_progress);
         }
         // During final rotation, returning at the horizon endpoint does not
         // compensate for an excursion earlier in the rollout. Keep endpoint
         // position a running soft objective throughout the terminal region.
-        if (terminal_heading_active)
+        if (terminal_heading_active) {
           detail.goal += norm * w_.goal_position *
-                         std::pow(distance(s.pose, c.input.goal) / c.config.position_scale, 2);
+            std::pow(distance(s.pose, c.input.goal) / c.config.position_scale, 2);
+        }
         detail.velocity +=
           norm * (std::pow(excess_speed / .1, 2) +
-                  w_.reference_velocity * velocity_weight * velocity_error * velocity_error);
+          w_.reference_velocity * velocity_weight * velocity_error * velocity_error);
         detail.alignment += norm * w_.presteering_alignment * alignment_error;
         detail.effort +=
           norm * (w_.effort * (u.vx * u.vx + u.vy * u.vy + u.wz * u.wz) + w_.smoothness * smooth);
@@ -195,12 +203,13 @@ public:
         std::max(.1, std::min(path.length() - start.arc, c.config.max_speed * duration));
       detail.progress -= w_.progress * (progress - start.arc) / reference_distance;
       if (
-        checkpoint < path.length() - 1e-5 && checkpoint - start.arc < c.config.approach_distance) {
+        checkpoint < path.length() - 1e-5 && checkpoint - start.arc < c.config.approach_distance)
+      {
         // Reaching a mandatory corner is a task objective, even when the full
         // goal is still far away. Otherwise a short horizon can prefer parking
         // just before the corner to avoid paying the future steering cost.
         detail.goal += w_.goal_position *
-                       std::pow(std::max(0., checkpoint - progress) / c.config.position_scale, 2);
+          std::pow(std::max(0., checkpoint - progress) / c.config.position_scale, 2);
       }
       if (terminal) {
         // Remaining ordered distance replaces direct attraction through a curve/corner.
@@ -209,21 +218,22 @@ public:
         // Intermediate waypoint yaw never contributes. The final yaw enters
         // only in the measured terminal region so translation remains orientation-free.
         const double heading_gate = terminal_heading_active ? 1. : 0.;
-        if (terminal_heading_active)
+        if (terminal_heading_active) {
           detail.goal +=
             w_.goal_position *
             std::pow(distance(t.states.back().pose, c.input.goal) / c.config.position_scale, 2);
+        }
         // A large final turn must not overwhelm position by its squared yaw
         // error. Huber loss retains quadratic precision near the target and
         // bounds the marginal incentive to rotate while far from its heading.
         const double yaw_error =
           std::abs(wrap_angle(t.states.back().pose.yaw - c.input.goal.yaw)) / heading_scale;
         detail.goal += heading_gate * w_.goal_heading *
-                       (yaw_error <= 1. ? yaw_error * yaw_error : 2. * yaw_error - 1.);
+          (yaw_error <= 1. ? yaw_error * yaw_error : 2. * yaw_error - 1.);
       }
       costs[k] += detail.path + detail.heading + detail.velocity + detail.alignment +
-                  detail.effort + detail.progress + detail.goal + detail.longitudinal_jerk;
-      if (c.breakdown) (*c.breakdown)[k] = detail;
+        detail.effort + detail.progress + detail.goal + detail.longitudinal_jerk;
+      if (c.breakdown) {(*c.breakdown)[k] = detail;}
     }
   }
 

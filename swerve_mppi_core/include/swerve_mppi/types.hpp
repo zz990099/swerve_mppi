@@ -73,7 +73,7 @@ struct Input
   double dt = 0.05;
   bool goal_active = true;  // Caller enables terminal attraction on the final ordered segment.
   std::optional<Velocity>
-    alignment;  // Stopped wheel alignment, still rolled out and collision checked.
+  alignment;    // Stopped wheel alignment, still rolled out and collision checked.
   bool precise_heading = false;
   std::optional<Velocity> departure;
   // Ordered progress can distinguish a cropped loop from the actual endpoint.

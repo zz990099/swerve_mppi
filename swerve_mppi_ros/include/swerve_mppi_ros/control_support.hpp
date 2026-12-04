@@ -19,23 +19,24 @@ struct GoalTolerance : GoalPoseTolerance
 class GoalChecker
 {
 public:
-  explicit GoalChecker(GoalTolerance tolerance = {}) : t_(tolerance)
+  explicit GoalChecker(GoalTolerance tolerance = {})
+  : t_(tolerance)
   {
-    if (!t_.valid()) throw std::invalid_argument("invalid goal pose tolerance");
-    for (double v : {t_.linear_speed, t_.angular_speed, t_.settle})
-      if (!std::isfinite(v) || v <= 0) throw std::invalid_argument("invalid goal tolerance");
+    if (!t_.valid()) {throw std::invalid_argument("invalid goal pose tolerance");}
+    for (double v : {t_.linear_speed, t_.angular_speed, t_.settle}) {
+      if (!std::isfinite(v) || v <= 0) {throw std::invalid_argument("invalid goal tolerance");}}
   }
-  void reset() { since_.reset(); }
+  void reset() {since_.reset();}
   bool reached(const State & state, const Pose & goal, double stamp)
   {
     bool inside = t_.contains(state.pose, goal) &&
-                  std::hypot(state.velocity.vx, state.velocity.vy) <= t_.linear_speed &&
-                  std::abs(state.velocity.wz) <= t_.angular_speed;
+      std::hypot(state.velocity.vx, state.velocity.vy) <= t_.linear_speed &&
+      std::abs(state.velocity.wz) <= t_.angular_speed;
     if (!inside || !std::isfinite(stamp)) {
       reset();
       return false;
     }
-    if (!since_ || stamp < *since_) since_ = stamp;
+    if (!since_ || stamp < *since_) {since_ = stamp;}
     return stamp - *since_ >= t_.settle;
   }
 
@@ -55,9 +56,10 @@ struct ChassisFeedback
 inline std::optional<LongitudinalRequestSample> longitudinal_request_sample(
   const std::optional<LongitudinalRequestSample> & previous, std::optional<double> speed, double dt)
 {
-  if (!speed) return std::nullopt;
-  if (previous && std::isfinite(dt) && dt >= 1e-6 && dt <= 1)
-    return LongitudinalRequestSample{*speed, (*speed - previous->speed) / dt, dt};
+  if (!speed) {return std::nullopt;}
+  if (previous && std::isfinite(dt) && dt >= 1e-6 && dt <= 1) {
+    return LongitudinalRequestSample{*speed, (*speed - previous->speed) / dt, dt}
+  }
   return LongitudinalRequestSample{*speed, std::nullopt, 0};
 }
 
@@ -68,9 +70,9 @@ inline double command_interval(
   // chassis when it matches that request. Otherwise allow a clock tick for the handoff.
   const auto & accepted = feedback.state.requested;
   const bool confirmed = feedback.accepted_command_stamp &&
-                         *feedback.accepted_command_stamp >= last_return - 1e-9 &&
-                         accepted.vx == last_request.vx && accepted.vy == last_request.vy &&
-                         accepted.wz == last_request.wz;
+    *feedback.accepted_command_stamp >= last_return - 1e-9 &&
+    accepted.vx == last_request.vx && accepted.vy == last_request.vy &&
+    accepted.wz == last_request.wz;
   const double previous = confirmed ? *feedback.accepted_command_stamp : last_return + .005;
   return std::max(1e-6, now - previous);
 }
