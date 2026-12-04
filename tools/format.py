@@ -1,60 +1,30 @@
 #!/usr/bin/env python3
-"""Format/check C++ with the unchanged ROS Rolling ament configuration."""
+"""Check or apply C++ formatting with the default Jazzy ament configuration."""
 
 import argparse
+import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
 
 
 def main():
+    """Run the formatter and check the resulting files."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--check', action='store_true', help='Fail on formatting divergence (default)')
-    mode.add_argument('--fix', action='store_true', help='Apply formatting and verify the result')
+    mode.add_argument('--check', action='store_true', help='Check formatting (default)')
+    mode.add_argument('--fix', action='store_true', help='Apply the Jazzy formatting rules')
     args = parser.parse_args()
+    if os.environ.get('ROS_DISTRO') != 'jazzy':
+        print('Source /opt/ros/jazzy/setup.bash before running this command.', file=sys.stderr)
+        return 2
     root = Path(__file__).resolve().parents[1]
-    try:
-        import ament_clang_format.main as formatter
-    except ImportError:
-        print('Install developer tools: python -m pip install -r tools/requirements-format.txt',
-              file=sys.stderr)
-        return 1
-
-    executable = shutil.which('clang-format')
-    if not executable:
-        print('clang-format 21.1.8 is required; install tools/requirements-format.txt', file=sys.stderr)
-        return 1
-    version = subprocess.check_output([executable, '--version'], text=True)
-    if not re.search(r'\bversion 21\.1\.8\b', version):
-        print('Expected clang-format 21.1.8, got: ' + version.strip(), file=sys.stderr)
-        return 1
-
-    config = root / '.clang-format'
-    official = Path(formatter.__file__).parent / 'configuration' / '.clang-format'
-    if config.read_bytes() != official.read_bytes():
-        print('The repository config must match the pinned Rolling ament config byte-for-byte.',
-              file=sys.stderr)
-        return 1
-
-    files = sorted(
-        str(path) for package in ('swerve_mppi_core', 'swerve_mppi_ros')
-        for directory in ('include', 'src', 'tests', 'benchmarks')
-        for path in (root / package / directory).rglob('*')
-        if path.is_file() and path.suffix in ('.cpp', '.hpp'))
-    if not files:
-        print('No package C++ files found; check the repository layout.', file=sys.stderr)
-        return 1
-    command = ['--config', str(config), *files]
+    packages = ['swerve_mppi_core', 'swerve_mppi_ros']
     if args.fix:
-        # ament reports divergence on the first pass even after applying it.
-        # The final official check decides success and verifies idempotence.
-        formatter.main(['--reformat', *command])
-    return formatter.main(command)
+        # The ament wrapper reports changes as divergence even when it fixes them.
+        subprocess.run(['ament_uncrustify', '--reformat', *packages], cwd=root, check=False)
+    return subprocess.run(['ament_uncrustify', *packages], cwd=root, check=False).returncode
 
 
 if __name__ == '__main__':
     sys.exit(main())
-

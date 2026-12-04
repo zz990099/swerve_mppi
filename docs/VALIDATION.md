@@ -34,7 +34,7 @@ obstacles, real hardware, calibrated tire slip and long-term drift remain outsid
 this acceptance. The conservative footprint critic has numerical collision tests;
 obstacle navigation is not included in the physical tracking scenes.
 
-Run `python tools/format.py --check` with the pinned Rolling ament tools. See CI
+Source Jazzy, then run `python3 tools/lint.py --check` to verify source style. See CI
 for exact standalone dependency installation and colcon commands. Version 1.0
 removes the Python executor comparison because that executor no longer exists.
 

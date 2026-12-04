@@ -28,11 +28,10 @@ jobs:
         if: matrix.arch == 'amd64' && matrix.build_type == 'Release'
         with:
           python-version: '3.12'
-      - name: Repository format and offline recordings
+      - name: Offline recordings
         if: matrix.arch == 'amd64' && matrix.build_type == 'Release'
         run: |
-          python -m pip install -r tools/requirements-format.txt
-          python tools/format.py --check
+          python -m pip install PyYAML==6.0.3
           python -m unittest discover -s swerve_mppi_ros/tests -p 'test_*.py' -v
       - name: Standalone core and installed consumer
         run: |
@@ -100,16 +99,47 @@ jobs:
             artifacts/
             log/
             build/swerve_mppi_ros/test_results/
+  lint:
+    name: Jazzy lint
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Install Jazzy linters
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl yamllint \
+            ros-jazzy-ament-cpplint ros-jazzy-ament-flake8 ros-jazzy-ament-lint-cmake \
+            ros-jazzy-ament-pep257 ros-jazzy-ament-uncrustify ros-jazzy-ament-xmllint
+          actionlint_version=1.7.7
+          archive="actionlint_${actionlint_version}_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${actionlint_version}/$archive" \
+            -o "$RUNNER_TEMP/$archive"
+          digest=023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+          echo "$digest  $RUNNER_TEMP/$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check code and workflow style
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          uncrustify --version
+          ament_uncrustify --help
+          python3 tools/lint.py --check
   required:
     name: mppi-required
     runs-on: ubuntu-24.04
     if: always()
-    needs: [core, ros]
+    needs: [core, ros, lint]
     env:
       CORE: ${{ needs.core.result }}
       ROS: ${{ needs.ros.result }}
+      LINT: ${{ needs.lint.result }}
     steps:
       - name: Validate required results
         run: |
-          echo "Core: $CORE, ROS: $ROS"
-          test "$CORE" = success && test "$ROS" = success
+          echo "Core: $CORE, ROS: $ROS, lint: $LINT"
+          test "$CORE" = success && test "$ROS" = success && test "$LINT" = success

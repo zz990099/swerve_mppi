@@ -13,6 +13,7 @@
 #include "swerve_mppi_ros/ordered_goal_checker.hpp"
 
 using namespace std::chrono_literals;
+using swerve_mppi::Pose;
 using swerve_mppi_ros::OrderedGoalChecker;
 using swerve_mppi_ros::feedback;
 using swerve_mppi_ros::pose;
