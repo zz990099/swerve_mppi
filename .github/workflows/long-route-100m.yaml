@@ -45,7 +45,7 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source install/local_setup.bash
           python3 swerve_mppi_ros/tests/run_long_route.py --chassis-root companion/swerve_gazebo_sim --output artifacts/recording
-      - uses: actions/upload-artifact@a165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
           name: mppi-long-route-100m
