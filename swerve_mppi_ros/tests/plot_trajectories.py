@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Render recorded observations, never simulated or reconstructed trajectories."""
 
 import argparse

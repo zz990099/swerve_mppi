@@ -3,7 +3,7 @@
  <name>swerve_mppi_ros</name><version>1.0.0</version>
  <description>Nav2 controller and ordered goal checker plugins for continuous swerve control.</description>
  <maintainer email="86543200+zz990099@users.noreply.github.com">zz990099</maintainer>
- <license>LicenseRef-Unspecified</license>
+ <license>Apache-2.0</license>
  <buildtool_depend>ament_cmake</buildtool_depend>
  <depend>swerve_mppi_core</depend><depend>swerve_chassis_msgs</depend>
   <exec_depend>swerve_gazebo_sim</exec_depend>
