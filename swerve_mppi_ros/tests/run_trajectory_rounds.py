@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Repeat isolated Nav2/Gazebo cases, record CSV/JSON and render one PNG per round."""
 
 import argparse

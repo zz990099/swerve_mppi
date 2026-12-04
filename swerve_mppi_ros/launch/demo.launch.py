@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Start a Gazebo Harmonic chassis and the Nav2 FollowPath MPPI plugin."""
 
 from launch import LaunchDescription

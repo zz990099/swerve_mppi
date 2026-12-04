@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Speed statistics from independent source-stamped truth observations."""
 
 import math

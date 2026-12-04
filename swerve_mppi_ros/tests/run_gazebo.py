@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Run isolated physical acceptance with bounded process-group cleanup."""
 
 import argparse

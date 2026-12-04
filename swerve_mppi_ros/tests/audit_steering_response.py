@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """
 Audit one-step steering response against recorded feedback (no ROS required).
 
