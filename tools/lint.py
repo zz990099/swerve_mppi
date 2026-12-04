@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Check repository sources with the Jazzy linters used by Nav2."""
 
 import argparse
@@ -19,11 +22,9 @@ def main():
     root = Path(__file__).resolve().parents[1]
     packages = ['swerve_mppi_core', 'swerve_mppi_ros']
     python_paths = ['swerve_mppi_ros', 'tools']
-    # Keep this one rule deferred until the repository adopts a license and authorship headers.
-    copyright_filter = [] if (root / 'LICENSE').is_file() else ['--filters=-legal/copyright']
     checks = [
         [sys.executable, 'tools/format.py', '--check'],
-        ['ament_cpplint', *copyright_filter, *packages],
+        ['ament_cpplint', *packages],
         ['ament_flake8', *python_paths],
         ['ament_pep257', *python_paths],
         ['ament_xmllint', *packages],

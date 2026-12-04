@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 cmake_minimum_required(VERSION 3.20)
 project(swerve_mppi_core VERSION 1.0.0 LANGUAGES CXX)
 find_package(swerve_chassis_core 1 CONFIG REQUIRED)
