@@ -19,10 +19,11 @@ require updating the consumer's dependency version.
 ## Release candidate checklist
 
 1. Land the release preparation PR and select the resulting `main` commit.
-2. Run the required CI on that commit. Run the amd64 32-case and 100 m
-   workflows against the same commit and retain the environment, trajectory
-   and result files. Confirm native arm64 build, ROS tests and FollowPath
-   smoke on the candidate.
+2. Verify the required CI and the amd64 32-case and 100 m workflows on the
+   same commit. CI starts both benchmarks when the release validation workflow
+   changes. For a later candidate that leaves simulation inputs unchanged,
+   use the benchmarks' manual dispatch. Retain the environment, trajectory
+   and result files and confirm the native arm64 FollowPath smoke.
 3. Validate the install guide and documentation build. Confirm that
    `python3 tools/check_version.py --tag v1.0.0` succeeds for the first release.
 4. Update the [changelog](https://github.com/zz990099/swerve_mppi/blob/main/CHANGELOG.md)
