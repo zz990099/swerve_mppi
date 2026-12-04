@@ -92,6 +92,13 @@ jobs:
             --chassis-root companion/swerve_gazebo_sim --output artifacts/smoke \
             --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 \
             --path-frame map --cases straight
+      - name: Add environment to artifacts
+        if: always()
+        run: |
+          if [[ -s "$RUNNER_TEMP/mppi-environment.json" ]]; then
+            mkdir -p artifacts
+            cp "$RUNNER_TEMP/mppi-environment.json" artifacts/environment.json
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
