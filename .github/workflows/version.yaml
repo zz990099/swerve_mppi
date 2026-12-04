@@ -1,0 +1,16 @@
+name: Release tag version
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  version:
+    name: mppi-release-version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Validate version declarations
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 tools/check_version.py --tag "$RELEASE_TAG"
