@@ -29,7 +29,9 @@ inline HeadingMatch match_geometric_heading(double yaw, double tangent, const Co
     const double reverse = wrap_angle(tangent + swerve_chassis_core::pi - yaw);
     // Prefer forward within a small band around equal turning effort.
     const double reverse_loss = loss(reverse) + 0.35;
-    if (reverse_loss < forward_loss) return {reverse, reverse_loss};
+    if (reverse_loss < forward_loss) {
+      return {reverse, reverse_loss};
+    }
   }
   return {forward, forward_loss};
 }
@@ -75,7 +77,9 @@ public:
       if (path_.turn(i) >= PathView::stop_angle) corners_.push_back(path_.vertex_arc(i));
     // The stop/reorientation controller restarts from a cropped outgoing leg.
     // A shared stationary knot must not pin its target speed after the stop.
-    if (preview_.plan && preview_.plan->near_corner(preview_.start_arc + entry_arc_)) preview_ = {};
+    if (preview_.plan && preview_.plan->near_corner(preview_.start_arc + entry_arc_)) {
+      preview_ = {};
+    }
     // Keep the same knot grid across roundoff in rigidly transformed paths.
     auto count =
       static_cast<std::size_t>(std::clamp(std::ceil(path_.length() / .025 - 1e-9), 1., 4096.));
@@ -257,7 +261,9 @@ public:
   }
   Velocity unit(double arc, double body_yaw) const
   {
-    if (path_.length() < 1e-8) return {};
+    if (path_.length() < 1e-8) {
+      return {};
+    }
     double a = std::max(0., arc - .03), b = std::min(path_.length(), arc + .03);
     for (double corner : corners_) {
       if (corner > arc + 1e-8)
@@ -274,7 +280,9 @@ public:
   }
   HeadingPreference heading(double arc, bool preview_reaches_goal = false) const
   {
-    if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) return {};
+    if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) {
+      return {};
+    }
     const auto it = std::upper_bound(s_.begin(), s_.end(), arc);
     const auto i = static_cast<std::size_t>(it - s_.begin());
     auto out = i == 0 ? headings_.front() : headings_.back();
@@ -298,7 +306,9 @@ public:
 private:
   HeadingPreference make_heading(double arc) const
   {
-    if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) return {};
+    if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) {
+      return {};
+    }
     const double half = .5 * config_.geometric_heading_window;
     const double lo = std::max(0., arc - half), hi = std::min(path_.length(), arc + half);
     Pose previous = path_.at(lo);
@@ -324,7 +334,9 @@ private:
       previous = point;
     }
     const double chord = std::hypot(x, y);
-    if (length < 1e-8 || chord < 1e-8) return {};
+    if (length < 1e-8 || chord < 1e-8) {
+      return {};
+    }
     const double coherence = std::clamp(chord / length, 0., 1.);
     const double complexity = turn / config_.geometric_heading_turn_scale;
     const double curvature = signed_turn / std::max(1e-8, hi - lo);

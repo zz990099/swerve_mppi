@@ -135,10 +135,11 @@ std::vector<Velocity> Controller::seed(
         heading.strength *
         (speed * heading.curvature +
          std::clamp(1.5 * match.error, -config_.max_yaw_rate, config_.max_yaw_rate));
-      if (turn_first)
+      if (turn_first) {
         desired = {0, 0, yaw_rate};
-      else
+      } else {
         desired.wz = yaw_rate;
+      }
     }
     const double terminal_wz = terminal_yaw_request(config_, input, s.pose.yaw);
     if (std::abs(terminal_wz) > 1e-9) {
@@ -166,9 +167,10 @@ std::vector<Velocity> Controller::seed(
           std::abs(target.steering[w] - s.steering[w]) > .8 * config_.limits.tracking_tolerance;
       if (aligning) desired = *intent;
     }
-    if (input.departure)
+    if (input.departure) {
       desired = {
         speed * input.departure->vx, speed * input.departure->vy, speed * input.departure->wz};
+    }
     auto v = model_.condition(
       desired, s.requested, s.generator.command.steering, i ? config_.model_dt : input.dt);
     out.push_back(v);
@@ -614,8 +616,9 @@ Result Controller::compute_tracking(const Input & input)
         if (k == 4) {
           candidate = fresh;
           for (std::size_t i = std::min<std::size_t>(5, candidate.size()); i < candidate.size();
-               ++i)
+               ++i) {
             candidate[i] = {};
+          }
         }
         // One deterministic proposal makes sustained yaw correction reachable
         // with a small sample budget. The critic still selects the behavior;
@@ -645,10 +648,11 @@ Result Controller::compute_tracking(const Input & input)
         batch.push_back(conditioned_rollout(input.state, std::move(candidate), input.dt));
       }
       const auto costs = score(batch);
-      for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k)
+      for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k) {
         result.candidates[k] = {
           costs[k], std::isfinite(costs[k]),
           breakdown.size() == batch.size() ? breakdown[k] : TrackingCost{}};
+      }
       const auto winner =
         static_cast<std::size_t>(std::min_element(costs.begin(), costs.end()) - costs.begin());
       if (!std::isfinite(costs[winner])) break;

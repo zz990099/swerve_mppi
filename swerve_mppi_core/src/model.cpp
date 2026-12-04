@@ -13,7 +13,9 @@ Model::Model(Config config) : config_(config), generator_(config.geometry, confi
 Velocity Model::project(Velocity v) const { return project(v, config_.max_speed); }
 Velocity Model::project(Velocity v, double linear_limit) const
 {
-  if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) return {};
+  if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) {
+    return {};
+  }
   double ratio = std::min(
     {1.0, linear_limit / std::max(1e-12, std::hypot(v.vx, v.vy)),
      config_.max_yaw_rate / std::max(1e-12, std::abs(v.wz))});
