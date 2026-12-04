@@ -5,7 +5,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
+
 #include <nav2_core/goal_checker.hpp>
 #include <swerve_chassis_msgs/msg/chassis_state.hpp>
 
@@ -28,7 +31,7 @@ public:
   bool getTolerances(
     geometry_msgs::msg::Pose & pose, geometry_msgs::msg::Twist & velocity) override;
   void setReady(bool ready, std::optional<Pose> current_goal = {});
-  GoalPoseTolerance poseTolerance() const { return tolerance_; }
+  GoalPoseTolerance poseTolerance() const {return tolerance_;}
 
 private:
   std::mutex mutex_;

@@ -7,7 +7,15 @@
 
 #include "swerve_mppi/controller.hpp"
 #include "swerve_mppi_ros/control_support.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::Controller;
+using swerve_mppi::Input;
+using swerve_mppi::PathView;
+using swerve_mppi::Pose;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::distance;
+using swerve_mppi::wrap_angle;
 namespace chassis = swerve_chassis_core;
 int main()
 {
@@ -30,7 +38,7 @@ int main()
     double x = 3 * (1 - t) * (1 - t) * t * .5 + 3 * (1 - t) * t * t * 1.1 + t * t * t * 1.6;
     double y = 3 * (1 - t) * t * t * .6 + t * t * t * .6;
     double dx = 3 * ((1 - t) * (1 - t) * .5 + 2 * (1 - t) * t * .6 + t * t * .5),
-           dy = 3 * 2 * (1 - t) * t * .6;
+      dy = 3 * 2 * (1 - t) * t * .6;
     double yaw = std::atan2(dy, dx);
     bezier.push_back({x, y, yaw});
     reverse_curve.push_back({-x, -y, yaw});
@@ -42,7 +50,9 @@ int main()
   const auto direction_start = paths.size();
   const std::array<double, 4> initial_yaws{
     chassis::pi / 2, -chassis::pi / 2, chassis::pi, chassis::pi};
-  for (double yaw : initial_yaws) paths.push_back({{0, 0, yaw}, {12, 0, 0}});
+  for (double yaw : initial_yaws) {
+    paths.push_back({{0, 0, yaw}, {12, 0, 0}});
+  }
   std::vector<double> times;
   for (int plant = 0; plant < 2; ++plant) {
     for (std::size_t scenario = 0; scenario < paths.size(); ++scenario) {
@@ -56,7 +66,7 @@ int main()
       swerve_mppi_ros::GoalChecker goal;
       State s;
       s.generator.valid = true;
-      if (check_direction) s.pose.yaw = paths[scenario].front().yaw;
+      if (check_direction) {s.pose.yaw = paths[scenario].front().yaw;}
       bool reached = false, motion_started = false;
       PathView reference(paths[scenario]);
       double square_error = 0, peak = 0, settled_since = -1;
@@ -70,13 +80,13 @@ int main()
         bool preview_reaches_goal = false;
         input.path = path.local(s.pose, 3.0, s.velocity, &preview_reaches_goal);
         input.preview_reaches_goal = preview_reaches_goal;
-        if (path.section() != previous_section) controller.reset();
+        if (path.section() != previous_section) {controller.reset();}
         input.goal = path.tracking_goal();
         input.goal_active = path.tracking_goal_active();
         auto result = controller.compute(input);
-        if (result.completed_transition) path.recover(s.pose);
+        if (result.completed_transition) {path.recover(s.pose);}
         times.push_back(result.compute_ms);
-        if (result.status != Status::Ok) throw std::runtime_error("no valid closed-loop command");
+        if (result.status != Status::Ok) {throw std::runtime_error("no valid closed-loop command");}
         for (int tick = 0; tick < 5; ++tick) {
           auto out = executor.step(
             {result.command.velocity.vx, result.command.velocity.vy, result.command.velocity.wz},
@@ -90,8 +100,9 @@ int main()
           {
             // Independent nominal and 20% slower servo responses.
             const double gain = 1 - std::exp(-0.01 / (plant == 0 ? .10 : .12));
-            for (std::size_t i = 0; i < 4; ++i)
+            for (std::size_t i = 0; i < 4; ++i) {
               target.steering[i] = s.steering[i] + gain * (target.steering[i] - s.steering[i]);
+            }
           }
           auto joints =
             chassis::response({s.steering, s.wheel_speeds}, target, response_limits, 0.01);
@@ -107,7 +118,9 @@ int main()
         if (
           dv > config.limits.linear_acceleration * .05 + 1e-7 ||
           dw > config.limits.angular_acceleration * .05 + 1e-7)
+        {
           throw std::runtime_error("request slew exceeded");
+        }
         s.requested = result.command.velocity;
         if (check_direction && s.pose.x >= 4 && s.pose.x <= 9) {
           direction_error += std::abs(wrap_angle(s.pose.yaw - (expect_reverse ? chassis::pi : 0)));
@@ -119,7 +132,9 @@ int main()
         peak = std::max(peak, match.error);
         ++observations;
         double wheel_peak = 0;
-        for (double v : s.wheel_speeds) wheel_peak = std::max(wheel_peak, std::abs(v));
+        for (double v : s.wheel_speeds) {
+          wheel_peak = std::max(wheel_peak, std::abs(v));
+        }
         motion_started |= wheel_peak >= .05;
         const PathView local(input.path);
         const bool terminal_pose_adjustment =
@@ -129,23 +144,28 @@ int main()
           ++tracking_observations;
           tracking_stopped += wheel_peak < .05;
         }
-        if (wheel_peak >= .05)
+        if (wheel_peak >= .05) {
           settled_since = -1;
-        else if (settled_since < 0)
+        } else if (settled_since < 0) {
           settled_since = step * .05;
+        }
         if (
           path.goal_active() && goal.reached(s, path.goal(), step * 0.05) && settled_since >= 0 &&
-          step * .05 - settled_since >= .3) {
+          step * .05 - settled_since >= .3)
+        {
           reached = true;
           std::cout << "plant=" << plant << " scenario=" << scenario
                     << " simulated_s=" << step * 0.05 << " error=" << distance(s.pose, path.goal())
                     << " rms=" << std::sqrt(square_error / observations) << " peak=" << peak
-                    << " stopped=" << double(tracking_stopped) / std::max(1, tracking_observations)
+                    << " stopped=" << static_cast<double>(tracking_stopped) / std::max(1,
+            tracking_observations)
                     << '\n';
           if (
             std::sqrt(square_error / observations) > .03 || peak > .075 ||
-            double(tracking_stopped) / std::max(1, tracking_observations) > .55)
+            static_cast<double>(tracking_stopped) / std::max(1, tracking_observations) > .55)
+          {
             throw std::runtime_error("closed-loop tracking quality gate failed");
+          }
           break;
         }
       }
@@ -159,8 +179,10 @@ int main()
         if (
           direction_observations == 0 || direction_error > .35 * direction_observations ||
           signed_speed < .3 * direction_observations)
+        {
           throw std::runtime_error(
             "long straight did not follow the configured direction preference");
+        }
         std::cout << "direction_allow_reverse=" << config.geometric_heading_allow_reverse
                   << " initial_yaw=" << paths[scenario].front().yaw
                   << " average_heading_error_rad=" << direction_error / direction_observations

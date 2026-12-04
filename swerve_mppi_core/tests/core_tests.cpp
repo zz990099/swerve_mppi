@@ -8,18 +8,35 @@
 
 #include "swerve_mppi/controller.hpp"
 #include "swerve_mppi/reference.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::Controller;
+using swerve_mppi::Critic;
+using swerve_mppi::CriticContext;
+using swerve_mppi::Input;
+using swerve_mppi::LongitudinalRequestSample;
+using swerve_mppi::Model;
+using swerve_mppi::PathView;
+using swerve_mppi::Pose;
+using swerve_mppi::ReferenceProfile;
+using swerve_mppi::Rejection;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::TrackingCost;
+using swerve_mppi::Trajectory;
+using swerve_mppi::Velocity;
+using swerve_mppi::rotate_velocity;
+using swerve_mppi::tracking_critics;
 void check(bool condition, const char * message)
 {
-  if (!condition) throw std::runtime_error(message);
+  if (!condition) {throw std::runtime_error(message);}
 }
 class Reject final : public Critic
 {
 public:
   void score(const CriticContext &, const std::vector<Trajectory> &, std::vector<double> & costs)
-    const override
+  const override
   {
-    for (auto & c : costs) c = std::numeric_limits<double>::infinity();
+    for (auto & c : costs) {c = std::numeric_limits<double>::infinity();}
   }
 };
 class BrakeOnly final : public Critic
@@ -35,7 +52,9 @@ public:
       if (
         std::hypot(u.vx, u.vy) + std::abs(u.wz) > 1e-9 ||
         std::abs(first.vx - .255) + std::abs(first.vy) + std::abs(first.wz) > 1e-9)
+      {
         costs[i] = std::numeric_limits<double>::infinity();
+      }
     }
   }
 };
@@ -46,8 +65,8 @@ public:
     const CriticContext & context, const std::vector<Trajectory> &,
     std::vector<double> & costs) const override
   {
-    if (context.input.dt < .04)
-      for (auto & cost : costs) cost = std::numeric_limits<double>::infinity();
+    if (context.input.dt < .04) {
+      for (auto & cost : costs) {cost = std::numeric_limits<double>::infinity();}}
   }
 };
 class ThrowingCritic final : public Critic
@@ -158,10 +177,11 @@ int main()
     check(
       arc_plan.next_branch(probe) < 0 && branch >= 0 && branch < .05 &&
         arc_preview.speed(probe) < arc_plan.speed(probe) &&
-        (arc_preview.limiting_reason(probe) & 16),
+      (arc_preview.limiting_reason(probe) & 16),
       "a measured steering branch tightens the geometric envelope locally");
     for (double angle :
-         {swerve_chassis_core::pi / 4, swerve_chassis_core::pi / 2, swerve_chassis_core::pi}) {
+      {swerve_chassis_core::pi / 4, swerve_chassis_core::pi / 2, swerve_chassis_core::pi})
+    {
       auto rotated = arc;
       for (auto & p : rotated) {
         const auto xy = rotate_velocity({p.x, p.y, 0}, angle);
@@ -195,18 +215,18 @@ int main()
     jerk_input.state.requested = {.4, 0, 0};
     jerk_input.previous_longitudinal_request = LongitudinalRequestSample{.4, .4, .05};
     auto trajectory = [&](Velocity next) {
-      Trajectory prediction;
-      prediction.controls = {next};
-      prediction.states = {jerk_input.state, jerk_input.state};
-      return prediction;
-    };
+        Trajectory prediction;
+        prediction.controls = {next};
+        prediction.states = {jerk_input.state, jerk_input.state};
+        return prediction;
+      };
     std::vector<TrackingCost> breakdown;
     const std::vector<Trajectory> requests{
       trajectory({.42, 0, 0}), trajectory({.38, 0, 0}), trajectory({.42, .01, 0})};
     std::vector<double> jerk_costs(requests.size(), 0);
     tracking_critics().front()->score({jerk_input, c, nullptr, &breakdown}, requests, jerk_costs);
     check(
-      breakdown[0].longitudinal_jerk < 1e-10 && breakdown[1].longitudinal_jerk > .01 &&
+      breakdown[0].longitudinal_jerk<1e-10 && breakdown[1].longitudinal_jerk>.01 &&
         breakdown[2].longitudinal_jerk < 1e-10,
       "longitudinal jerk penalizes reversing acceleration without charging transverse changes");
     jerk_input.path = arc;
@@ -224,7 +244,7 @@ int main()
       sample.pose = arc_path.at(progress);
       sample.pose.yaw = i * .12;  // Body yaw changes independently of the path tangent.
       turning.states.push_back(sample);
-      if (i == 3) break;
+      if (i == 3) {break;}
       const auto unit = arc_plan.unit(progress, sample.pose.yaw);
       turning.controls.push_back({.5 * unit.vx, .5 * unit.vy, 0});
     }
@@ -235,7 +255,7 @@ int main()
     tracking_critics().front()->score(
       {jerk_input, c, &arc_plan, &breakdown}, {turning, speed_pulse}, turning_costs);
     check(
-      breakdown[0].longitudinal_jerk < 1e-12 && breakdown[1].longitudinal_jerk > .01,
+      breakdown[0].longitudinal_jerk<1e-12 && breakdown[1].longitudinal_jerk>.01,
       "a constant-speed bend has no longitudinal jerk but a speed pulse still does");
     auto t = model.rollout(state, std::vector<Velocity>(30, {0, 0.4, 0}));
     check(t.valid && t.states.back().pose.y > 0.3, "lateral presteering rollout");
@@ -263,10 +283,11 @@ int main()
     auto stable = model.condition({-.001, .6, .001}, {0, .6, 0}, lateral_reference, .05);
     auto stable_wheels = swerve_chassis_core::inverse(
       c.geometry, {stable.vx, stable.vy, stable.wz}, lateral_reference);
-    for (double angle : stable_wheels.steering)
+    for (double angle : stable_wheels.steering) {
       check(
         std::abs(angle - swerve_chassis_core::pi / 2) < .01,
         "small lateral correction cannot flip steering by pi");
+    }
     auto bounded = model.condition({.8, .8, .8}, {}, state.steering, .05);
     check(
       std::hypot(bounded.vx, bounded.vy) <= c.limits.linear_acceleration * .05 + 1e-9 &&
@@ -330,8 +351,9 @@ int main()
       const double publication_dt = i % 2 ? .035 : .065;
       auto request = jitter.compute(timed);
       check(request.status == Status::Ok, "jitter retains a valid candidate");
-      if (publication_dt < timed.dt)
+      if (publication_dt < timed.dt) {
         check(jitter.retime(timed, publication_dt, request), "jitter publication revalidated");
+      }
       check(
         std::hypot(
           request.command.velocity.vx - timed.state.requested.vx,
@@ -494,8 +516,8 @@ int main()
     moving.state.generator.command.speed.fill(3);
     auto brake = Controller(c, {std::make_shared<BrakeOnly>()}).compute(moving);
     check(
-      brake.status == Status::Ok && brake.braking_selected && brake.command.velocity.vx < .3 &&
-        brake.command.velocity.vx > .25,
+      brake.status == Status::Ok && brake.braking_selected && brake.command.velocity.vx<.3 &&
+      brake.command.velocity.vx>.25,
       "fresh validated brake preserves request slew");
     Controller rejecting(c, {std::make_shared<Reject>()});
     auto rejected = rejecting.compute(input);

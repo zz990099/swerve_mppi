@@ -5,17 +5,23 @@
 #include <rcl/time.h>
 
 #include <chrono>
+#include <thread>
+
 #include <nav2_core/controller.hpp>
 #include <nav2_core/controller_exceptions.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <pluginlib/class_loader.hpp>
-#include <thread>
 
 #include "swerve_mppi_ros/conversions.hpp"
 #include "swerve_mppi_ros/ordered_goal_checker.hpp"
 
 using namespace std::chrono_literals;
-using namespace swerve_mppi_ros;
+using swerve_mppi::Pose;
+using swerve_mppi_ros::OrderedGoalChecker;
+using swerve_mppi_ros::feedback;
+using swerve_mppi_ros::pose;
+using swerve_mppi_ros::pose_message;
+using swerve_mppi_ros::seconds;
 using Observation = swerve_chassis_msgs::msg::ChassisState;
 class GoalCheckerWithoutTolerances : public nav2_core::GoalChecker
 {
@@ -53,10 +59,10 @@ protected:
     costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_local_costmap");
     costmap->set_parameters(
       {rclcpp::Parameter("global_frame", "odom"),
-       rclcpp::Parameter("robot_base_frame", "base_footprint"),
-       rclcpp::Parameter("plugins", std::vector<std::string>{"inflation_layer"}),
-       rclcpp::Parameter("track_unknown_space", false), rclcpp::Parameter("width", 8),
-       rclcpp::Parameter("height", 8)});
+        rclcpp::Parameter("robot_base_frame", "base_footprint"),
+        rclcpp::Parameter("plugins", std::vector<std::string>{"inflation_layer"}),
+        rclcpp::Parameter("track_unknown_space", false), rclcpp::Parameter("width", 8),
+        rclcpp::Parameter("height", 8)});
     costmap->declare_parameter<std::string>(
       "inflation_layer.plugin", "nav2_costmap_2d::InflationLayer");
     ASSERT_EQ(costmap->on_configure(rclcpp_lifecycle::State()), nav2_util::CallbackReturn::SUCCESS);
@@ -78,7 +84,7 @@ protected:
       source->create_publisher<Observation>("chassis_controller/state", rclcpp::SensorDataQoS());
     executor->add_node(node->get_node_base_interface());
     executor->add_node(source);
-    for (int i = 0; i < 100 && states->get_subscription_count() < 1; ++i) spin(10);
+    for (int i = 0; i < 100 && states->get_subscription_count() < 1; ++i) {spin(10);}
     observed.header.frame_id = "base_footprint";
     observed.generator_valid = true;
     observed.feedback_valid = true;
@@ -89,7 +95,7 @@ protected:
   void TearDown() override
   {
     if (controller) {
-      if (active) controller->deactivate();
+      if (active) {controller->deactivate();}
       controller->cleanup();
     }
     if (executor && source) {
@@ -103,7 +109,7 @@ protected:
     goal_loader.reset();
     source.reset();
     node.reset();
-    if (costmap && map_configured) costmap->on_cleanup(rclcpp_lifecycle::State());
+    if (costmap && map_configured) {costmap->on_cleanup(rclcpp_lifecycle::State());}
     costmap.reset();
     tf.reset();
     rclcpp::shutdown();
@@ -190,8 +196,8 @@ TEST_F(Nav2PluginTest, RequestSlewUsesPublishedOutputWhenFeedbackLags)
   for (int i = 0; i < 5; ++i) {
     // Re-publish a fresh actuator snapshot carrying an old accepted request.
     observed.requested_velocity = geometry_msgs::msg::Twist{};
-    if (i) observed.requested_velocity.linear.x = -0.2;
-    if (i == 2) controller->setPlan(path({{0, 0, 0}, {-1, 0, 0}}));
+    if (i) {observed.requested_velocity.linear.x = -0.2;}
+    if (i == 2) {controller->setPlan(path({{0, 0, 0}, {-1, 0, 0}}));}
     const auto current = compute();
     if (i) {
       const double dt = seconds(current.header.stamp) - seconds(previous.header.stamp);
@@ -243,16 +249,16 @@ TEST_F(Nav2PluginTest, GazeboTimestampSkewReachesControllerAndGoalChecker)
   current.header.frame_id = "odom";
   current.pose = pose_message({});
   auto request = [&] {
-    return controller->computeVelocityCommands(current, geometry_msgs::msg::Twist{}, goal.get());
-  };
+      return controller->computeVelocityCommands(current, geometry_msgs::msg::Twist{}, goal.get());
+    };
   auto publish_with_lead = [&](std::int64_t now, std::int64_t lead) {
-    ASSERT_EQ(rcl_set_ros_time_override(clock->get_clock_handle(), now), RCL_RET_OK);
-    current.header.stamp = clock->now();
-    observed.header.stamp = rclcpp::Time(now + lead, RCL_ROS_TIME);
-    observed.feedback_stamp = observed.header.stamp;
-    states->publish(observed);
-    spin(20);
-  };
+      ASSERT_EQ(rcl_set_ros_time_override(clock->get_clock_handle(), now), RCL_RET_OK);
+      current.header.stamp = clock->now();
+      observed.header.stamp = rclcpp::Time(now + lead, RCL_ROS_TIME);
+      observed.feedback_stamp = observed.header.stamp;
+      states->publish(observed);
+      spin(20);
+    };
   publish_with_lead(10'000'000'000, 15'000'000);
   ASSERT_GT(request().twist.linear.x, 0.);
   publish_with_lead(10'050'000'000, 30'000'000);
@@ -296,7 +302,7 @@ TEST_F(Nav2PluginTest, ContinuousVelocityAndOrderedGoalChecker)
       std::hypot(stopped_request.twist.linear.x, stopped_request.twist.linear.y) < 1e-4 &&
       std::abs(stopped_request.twist.angular.z) < 1e-4;
     EXPECT_FALSE(goal->isGoalReached(origin, origin, geometry_msgs::msg::Twist{}));
-    if (zero_request) break;
+    if (zero_request) {break;}
   }
   ASSERT_TRUE(zero_request);
   std::this_thread::sleep_for(60ms);
@@ -330,12 +336,12 @@ TEST_F(Nav2PluginTest, TerminalHoldUsesActiveGoalCheckerTolerances)
   constexpr Pose inside_strict{.99, 0, .01};
   auto request_at = [&](Pose current) {
     // Each tolerance probe starts a new task with a stationary chassis.
-    EXPECT_TRUE(controller->cancel());
-    observed.requested_velocity = geometry_msgs::msg::Twist{};
-    controller->setPlan(path({current, target}));
-    const auto cmd = compute(current).twist;
-    return std::hypot(cmd.linear.x, cmd.linear.y) + std::abs(cmd.angular.z);
-  };
+      EXPECT_TRUE(controller->cancel());
+      observed.requested_velocity = geometry_msgs::msg::Twist{};
+      controller->setPlan(path({current, target}));
+      const auto cmd = compute(current).twist;
+      return std::hypot(cmd.linear.x, cmd.linear.y) + std::abs(cmd.angular.z);
+    };
 
   EXPECT_LT(request_at(outside_strict), 1e-8);  // Default OrderedGoalChecker.
   node->declare_parameter("strict_goal_checker.xy_goal_tolerance", .02);
@@ -358,7 +364,9 @@ TEST_F(Nav2PluginTest, CostmapTfAndInvalidInputs)
   EXPECT_THROW(controller->setPlan(mixed), nav2_core::InvalidPath);
   auto missing_tf = path({{0, 0, 0}, {1, 0, 0}});
   missing_tf.header.frame_id = "missing";
-  for (auto & p : missing_tf.poses) p.header = missing_tf.header;
+  for (auto & p : missing_tf.poses) {
+    p.header = missing_tf.header;
+}
   controller->setPlan(missing_tf);
   EXPECT_THROW(compute(), nav2_core::ControllerTFError);
   controller->setPlan(path({{0, 0, 0}, {1, 0, 0}}));

@@ -9,25 +9,30 @@
 namespace swerve_mppi
 {
 namespace chassis = swerve_chassis_core;
-Model::Model(Config config) : config_(config), generator_(config.geometry, config.limits)
+Model::Model(Config config)
+: config_(config), generator_(config.geometry, config.limits)
 {
   validate(config_);
 }
-Velocity Model::project(Velocity v) const { return project(v, config_.max_speed); }
+Velocity Model::project(Velocity v) const {return project(v, config_.max_speed);}
 Velocity Model::project(Velocity v, double linear_limit) const
 {
-  if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) return {};
+  if (!chassis::finite(chassis::Twist{v.vx, v.vy, v.wz})) {
+    return {};
+  }
   double ratio = std::min(
     {1.0, linear_limit / std::max(1e-12, std::hypot(v.vx, v.vy)),
-     config_.max_yaw_rate / std::max(1e-12, std::abs(v.wz))});
+      config_.max_yaw_rate / std::max(1e-12, std::abs(v.wz))});
   // A zero translation cap still permits an in-place rotation.
-  if (std::hypot(v.vx, v.vy) < 1e-12)
+  if (std::hypot(v.vx, v.vy) < 1e-12) {
     ratio = std::min(1.0, config_.max_yaw_rate / std::max(1e-12, std::abs(v.wz)));
+  }
   auto t = chassis::scale({v.vx, v.vy, v.wz}, ratio);
   auto wheels = chassis::inverse(config_.geometry, t);
   ratio = 1;
-  for (double speed : wheels.speed)
+  for (double speed : wheels.speed) {
     ratio = std::min(ratio, config_.limits.wheel_speed / std::max(1e-12, std::abs(speed)));
+  }
   return {t.vx * ratio, t.vy * ratio, t.wz * ratio};
 }
 Velocity Model::condition(
@@ -37,7 +42,9 @@ Velocity Model::condition(
     !chassis::finite(chassis::Twist{desired.vx, desired.vy, desired.wz}) ||
     !chassis::finite(chassis::Twist{previous.vx, previous.vy, previous.wz}) || !std::isfinite(dt) ||
     dt <= 0 || dt > 1)
+  {
     throw std::invalid_argument("invalid request conditioning input");
+  }
   desired = project(desired);
   previous = project(previous, config_.limits.linear_speed);
   if (std::hypot(previous.vx, previous.vy) + .3 * std::abs(previous.wz) > .03) {
@@ -51,7 +58,9 @@ Velocity Model::condition(
         if (
           std::abs(next.steering[i] - old.steering[i]) <= chassis::pi / 2 + 1e-6 ||
           std::abs(old.speed[i]) < .01)
+        {
           continue;
+        }
         double sign = old.speed[i] > 0 ? 1. : -1.;
         double y = (i % 2 == 0 ? 1. : -1.) * config_.geometry.track_width / 2;
         // Current rolling branch is a half-space in body twist. Projection onto
@@ -66,22 +75,23 @@ Velocity Model::condition(
           changed = true;
         }
       }
-      if (!changed) break;
+      if (!changed) {break;}
     }
     auto next =
       chassis::inverse(config_.geometry, {desired.vx, desired.vy, desired.wz}, old.steering);
-    for (std::size_t i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < 4; ++i) {
       if (std::abs(next.steering[i] - old.steering[i]) > chassis::pi / 2 + 1e-4) {
         desired = {};
         break;  // No continuous branch: brake before selecting a new intent.
       }
+    }
   }
   desired = project(desired);
   const double dv = std::hypot(desired.vx - previous.vx, desired.vy - previous.vy),
-               dw = std::abs(desired.wz - previous.wz);
+    dw = std::abs(desired.wz - previous.wz);
   double ratio = std::min(
     {1., config_.limits.linear_acceleration * dt / std::max(1e-12, dv),
-     config_.limits.angular_acceleration * dt / std::max(1e-12, dw)});
+      config_.limits.angular_acceleration * dt / std::max(1e-12, dw)});
   Velocity result{
     previous.vx + ratio * (desired.vx - previous.vx),
     previous.vy + ratio * (desired.vy - previous.vy),
@@ -100,13 +110,17 @@ bool Model::valid(const State & s) const
     !chassis::finite(chassis::Twist{s.requested.vx, s.requested.vy, s.requested.wz}) ||
     !chassis::finite(chassis::Joints{s.steering, s.wheel_speeds}) ||
     !chassis::finite(s.generator.command))
+  {
     return false;
+  }
   for (std::size_t i = 0; i < 4; ++i) {
     if (
       std::abs(s.steering[i]) > config_.limits.steering + 0.03 ||
       std::abs(s.generator.command.steering[i]) > config_.limits.steering + 1e-9 ||
       std::abs(s.generator.command.speed[i]) > config_.limits.wheel_speed + 1e-9)
+    {
       return false;
+    }
   }
   return chassis::residual(config_.geometry, s.generator.command) < 1e-7 &&
          chassis::residual(config_.geometry, {s.steering, s.wheel_speeds}) <= config_.max_residual;
@@ -143,9 +157,10 @@ Trajectory Model::rollout(const State & initial, const std::vector<Velocity> & c
         // Apply a first-order nominal response before the shared actuator limits.
         auto servo_target = result.state.command;
         const double gain = -std::expm1(-dt / config_.steering_time_constant);
-        for (std::size_t i = 0; i < 4; ++i)
+        for (std::size_t i = 0; i < 4; ++i) {
           servo_target.steering[i] =
             measured.steering[i] + gain * (servo_target.steering[i] - measured.steering[i]);
+        }
         auto next = chassis::response(measured, servo_target, config_.limits, dt);
         const double residual = chassis::residual(config_.geometry, next);
         if (!std::isfinite(residual) || residual > config_.max_residual) {
@@ -161,8 +176,8 @@ Trajectory Model::rollout(const State & initial, const std::vector<Velocity> & c
           out.actuator_cost +=
             dt *
             (std::pow((next.steering[i] - s.steering[i]) / (dt * config_.limits.steering_rate), 2) +
-             std::pow(
-               (next.speed[i] - s.wheel_speeds[i]) / (dt * config_.limits.wheel_acceleration), 2)) /
+            std::pow(
+              (next.speed[i] - s.wheel_speeds[i]) / (dt * config_.limits.wheel_acceleration), 2)) /
             4;
         }
         out.residual_cost += dt * std::pow(residual / config_.max_residual, 2);

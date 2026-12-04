@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Repeat isolated Nav2/Gazebo cases, record CSV/JSON and render one PNG per round."""
+
 import argparse
 import json
 import math
@@ -18,7 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chassis-root', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--min-path-length', type=float, default=0.)
+    parser.add_argument('--min-path-length', type=float, default=0.0)
     parser.add_argument('--max-speed', type=float)
     parser.add_argument('--path-frame', choices=('map', 'odom'), default='map')
     parser.add_argument('--rounds', type=int, default=1)
@@ -31,27 +32,55 @@ def main():
         parser.error('rounds/start-round must be positive and seed-base nonnegative')
     if not math.isfinite(args.min_path_length) or not 0 <= args.min_path_length <= 20:
         parser.error('min-path-length must be finite and in [0, 20] metres')
-    if args.max_speed is not None and (not math.isfinite(args.max_speed) or not 0 < args.max_speed <= 1):
+    if args.max_speed is not None and (
+        not math.isfinite(args.max_speed) or not 0 < args.max_speed <= 1
+    ):
         parser.error('max-speed must be finite and in (0, 1] m/s')
     repo = Path(__file__).resolve().parents[2]
-    commit = args.commit or subprocess.check_output(
-        ['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+    commit = (
+        args.commit
+        or subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+    )
     failures = []
-    for number in range(args.start_round, args.start_round+args.rounds):
-        directory = args.output/f'round_{number:02d}'
+    for number in range(args.start_round, args.start_round + args.rounds):
+        directory = args.output / f'round_{number:02d}'
         # Never overwrite an earlier experiment or combine samples from different runs.
         directory.mkdir(parents=True, exist_ok=False)
-        seed = args.seed_base+number-1
-        (directory/'round.json').write_text(json.dumps(dict(round=number, seed=seed,
-            commit=commit, path_frame=args.path_frame, local_costmap_frame='odom',
-            localization_source='ideal Gazebo truth map->odom' if args.path_frame == 'map' else 'none',
-            odometry_source='raw wheel odometry', minimum_path_length_m=args.min_path_length, max_speed_m_s=args.max_speed, cases=list(args.cases)), indent=2)+'\n')
+        seed = args.seed_base + number - 1
+        (directory / 'round.json').write_text(
+            json.dumps(
+                {
+                    'round': number,
+                    'seed': seed,
+                    'commit': commit,
+                    'path_frame': args.path_frame,
+                    'local_costmap_frame': 'odom',
+                    'localization_source': 'ideal Gazebo truth map->odom'
+                    if args.path_frame == 'map'
+                    else 'none',
+                    'odometry_source': 'raw wheel odometry',
+                    'minimum_path_length_m': args.min_path_length,
+                    'max_speed_m_s': args.max_speed,
+                    'cases': list(args.cases),
+                },
+                indent=2,
+            )
+            + '\n'
+        )
         try:
             for name in args.cases:
                 print(f'ROUND {number} SEED {seed} CASE {name}', flush=True)
                 try:
-                    run_case(args.chassis_root.resolve(), directory/name, name,
-                             seed=seed, record=True, minimum_length=args.min_path_length, max_speed=args.max_speed, path_frame=args.path_frame)
+                    run_case(
+                        args.chassis_root.resolve(),
+                        directory / name,
+                        name,
+                        seed=seed,
+                        record=True,
+                        minimum_length=args.min_path_length,
+                        max_speed=args.max_speed,
+                        path_frame=args.path_frame,
+                    )
                 except (RuntimeError, TimeoutError) as error:
                     failures.append((number, name, str(error)))
                     print(f'FAIL {number}/{name}: {error}', flush=True)

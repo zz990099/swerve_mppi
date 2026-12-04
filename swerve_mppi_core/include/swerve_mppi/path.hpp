@@ -21,18 +21,21 @@ class PathView
 {
 public:
   static constexpr double stop_angle = 0.2617993878;
-  explicit PathView(const std::vector<Pose> & points) : p_(points), arc_(points.size(), 0)
+  explicit PathView(const std::vector<Pose> & points)
+  : p_(points), arc_(points.size(), 0)
   {
-    for (std::size_t i = 1; i < p_.size(); ++i) arc_[i] = arc_[i - 1] + distance(p_[i - 1], p_[i]);
+    for (std::size_t i = 1; i < p_.size(); ++i) {
+      arc_[i] = arc_[i - 1] + distance(p_[i - 1], p_[i]);
+    }
   }
-  double length() const { return arc_.back(); }
-  double vertex_arc(std::size_t i) const { return arc_[i]; }
+  double length() const {return arc_.back();}
+  double vertex_arc(std::size_t i) const {return arc_[i];}
   Pose at(double s) const
   {
-    if (s >= length() - 1e-10) return p_.back();
+    if (s >= length() - 1e-10) {return p_.back();}
     auto it = std::upper_bound(arc_.begin(), arc_.end(), std::max(0., s));
     std::size_t i = std::min(p_.size() - 1, static_cast<std::size_t>(it - arc_.begin()));
-    if (!i) return p_.front();
+    if (!i) {return p_.front();}
     double t = (s - arc_[i - 1]) / std::max(1e-12, arc_[i] - arc_[i - 1]);
     return {
       p_[i - 1].x + t * (p_[i].x - p_[i - 1].x), p_[i - 1].y + t * (p_[i].y - p_[i - 1].y),
@@ -46,9 +49,9 @@ public:
     double error = std::numeric_limits<double>::infinity();
     for (std::size_t i = 1; i < p_.size(); ++i) {
       double len = arc_[i] - arc_[i - 1];
-      if (len < 1e-10) continue;
+      if (len < 1e-10) {continue;}
       double a = std::max(lo, arc_[i - 1]), b = std::min(hi, arc_[i]);
-      if (b < a - 1e-10) continue;
+      if (b < a - 1e-10) {continue;}
       double tx = (p_[i].x - p_[i - 1].x) / len, ty = (p_[i].y - p_[i - 1].y) / len;
       double s = std::clamp(
         arc_[i - 1] + (pose.x - p_[i - 1].x) * tx + (pose.y - p_[i - 1].y) * ty, a, std::max(a, b));
@@ -56,25 +59,27 @@ public:
       double e = distance(pose, q);
       if (
         e < error - 1e-10 ||
-        (std::abs(e - error) < 1e-10 && std::abs(s - lo) < 1e-8 && arc_[i - 1] >= lo - 1e-8)) {
+        (std::abs(e - error) < 1e-10 && std::abs(s - lo) < 1e-8 && arc_[i - 1] >= lo - 1e-8))
+      {
         error = e;
         best = {q, s, e, tx, ty, i};
       }
       // Reacquire the first connected portion inside the capture disk on looping paths.
-      if (first_capture > 0 && error <= first_capture && distance(pose, at(b)) > first_capture)
+      if (first_capture > 0 && error <= first_capture && distance(pose, at(b)) > first_capture) {
         break;
+      }
     }
     return best;
   }
   // The caller crops at measured ordered progress. Initialize only within
   // its adjacent preview, bounded by mandatory corners, never a later loop.
-  PathMatch start_match(Pose pose) const { return match_ordered(pose, 0, std::min(length(), .3)); }
+  PathMatch start_match(Pose pose) const {return match_ordered(pose, 0, std::min(length(), .3));}
   double turn(std::size_t i) const
   {
-    if (!i || i + 1 >= p_.size()) return 0;
+    if (!i || i + 1 >= p_.size()) {return 0;}
     double ax = p_[i].x - p_[i - 1].x, ay = p_[i].y - p_[i - 1].y, bx = p_[i + 1].x - p_[i].x,
-           by = p_[i + 1].y - p_[i].y;
-    if (std::hypot(ax, ay) < 1e-8 || std::hypot(bx, by) < 1e-8) return 0;
+      by = p_[i + 1].y - p_[i].y;
+    if (std::hypot(ax, ay) < 1e-8 || std::hypot(bx, by) < 1e-8) {return 0;}
     return std::abs(std::atan2(ax * by - ay * bx, ax * bx + ay * by));
   }
   PathMatch match_ordered(Pose pose, double lo, double hi) const
@@ -84,14 +89,15 @@ public:
     // return leg before the mandatory corner/checkpoint was physically reached.
     // Prediction uses a tighter checkpoint than the caller's 15 mm measured
     // gate, leaving margin for actuator/model mismatch at sharp corners.
-    if (corner < length() - 1e-5 && distance(pose, at(corner)) > .005)
+    if (corner < length() - 1e-5 && distance(pose, at(corner)) > .005) {
       hi = std::min(hi, std::max(lo, corner - 1e-4));
+    }
     return match(pose, lo, hi);
   }
   double next_corner(double s) const
   {
-    for (std::size_t i = 1; i + 1 < p_.size(); ++i)
-      if (arc_[i] > s + 1e-5 && turn(i) >= stop_angle) return arc_[i];
+    for (std::size_t i = 1; i + 1 < p_.size(); ++i) {
+      if (arc_[i] > s + 1e-5 && turn(i) >= stop_angle) {return arc_[i];}}
     return length();
   }
   double speed_limit(
@@ -100,18 +106,19 @@ public:
     double speed = std::min(maximum, gain * std::max(0., length() - s));
     for (std::size_t i = 1; i + 1 < p_.size(); ++i) {
       double d = arc_[i] - s;
-      if (d < 1e-5) continue;
+      if (d < 1e-5) {continue;}
       double angle = turn(i), vertex_speed = maximum;
-      if (angle >= stop_angle)
+      if (angle >= stop_angle) {
         vertex_speed = 0;
-      else {
+      } else {
         double curvature = angle / std::max(.01, .5 * (arc_[i + 1] - arc_[i - 1]));
-        if (curvature > 1e-6)
+        if (curvature > 1e-6) {
           vertex_speed =
             std::min({maximum, std::sqrt(.6 * acceleration / curvature), steer_rate / curvature});
+        }
       }
       speed = std::min(speed, std::sqrt(vertex_speed * vertex_speed + 2 * .7 * acceleration * d));
-      if (vertex_speed == 0) speed = std::min(speed, gain * d);
+      if (vertex_speed == 0) {speed = std::min(speed, gain * d);}
     }
     return speed;
   }

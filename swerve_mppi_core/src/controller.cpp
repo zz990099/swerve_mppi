@@ -20,7 +20,7 @@ bool finite(Velocity v)
 {
   return std::isfinite(v.vx) && std::isfinite(v.vy) && std::isfinite(v.wz);
 }
-bool finite(Pose p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.yaw); }
+bool finite(Pose p) {return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.yaw);}
 Velocity feedback_request(
   const Config & config, const State & state, const PathMatch & match, double speed, Velocity unit)
 {
@@ -48,33 +48,38 @@ bool terminal_hold_requested(const Config & config, const Input & input)
     !input.allow_terminal_hold || !input.goal_active || !input.reaches_goal() ||
     input.precise_heading || input.alignment || input.departure ||
     !input.goal_tolerance.contains(input.state.pose, input.goal))
+  {
     return false;
+  }
   const PathView path(input.path);
   return path.length() - path.start_match(input.state.pose).arc <=
          std::max(config.goal_heading_activation_distance, input.goal_tolerance.position);
 }
 double terminal_yaw_request(const Config & config, const Input & input, double predicted_yaw)
 {
-  if (!input.goal_active || !input.reaches_goal()) return 0;
+  if (!input.goal_active || !input.reaches_goal()) {return 0;}
   PathView path(input.path);
   const double start_remaining = path.length() - path.start_match(input.state.pose).arc;
-  if (start_remaining > config.goal_heading_activation_distance) return 0;
+  if (start_remaining > config.goal_heading_activation_distance) {return 0;}
   return 2.5 * wrap_angle(input.goal.yaw - predicted_yaw);
 }
 bool stable_nominal(
   const Config & config, const State & state, const PathMatch & match, double speed,
   Velocity nominal, Velocity feedback)
 {
-  if (speed <= .01 || match.error >= .02) return false;
+  if (speed <= .01 || match.error >= .02) {return false;}
   const auto a = swerve_chassis_core::inverse(
     config.geometry, {nominal.vx, nominal.vy, nominal.wz}, state.generator.command.steering);
   const auto b = swerve_chassis_core::inverse(
     config.geometry, {feedback.vx, feedback.vy, feedback.wz}, state.generator.command.steering);
-  for (std::size_t w = 0; w < 4; ++w)
+  for (std::size_t w = 0; w < 4; ++w) {
     if (
       std::abs(std::remainder(a.steering[w] - b.steering[w], swerve_chassis_core::pi)) >
       .5 * config.limits.tracking_tolerance)
+    {
       return false;
+    }
+  }
   return true;
 }
 }  // namespace
@@ -82,9 +87,11 @@ Controller::Controller(Config config, Critics critics)
 : config_(config), critics_(std::move(critics)), model_(config), random_(config.seed)
 {
   if (critics_.empty() || std::any_of(critics_.begin(), critics_.end(), [](const auto & p) {
-        return !p;
+      return !p;
       }))
+  {
     throw std::invalid_argument("at least one non-null critic is required");
+  }
 }
 void Controller::clear_optimization()
 {
@@ -108,8 +115,9 @@ std::vector<Velocity> Controller::seed(
   State s = input.state;
   PathView path(input.path);
   double progress = path.start_match(s.pose).arc;
-  const auto initial_heading = geometric_heading ? reference.heading(progress, input.reaches_goal())
-                                                 : ReferenceProfile::HeadingPreference{};
+  const auto initial_heading = geometric_heading ? reference.heading(progress,
+      input.reaches_goal()) :
+    ReferenceProfile::HeadingPreference{};
   const bool turn_first = prefers_heading_alignment(
     initial_heading.strength, match_geometric_heading(s.pose.yaw, initial_heading.yaw, config_),
     path.next_corner(progress) - progress, config_);
@@ -124,7 +132,8 @@ std::vector<Velocity> Controller::seed(
     double corner = path.next_corner(progress);
     if (
       corner < path.length() - 1e-5 && distance(s.pose, path.at(corner)) < .005 &&
-      std::hypot(s.velocity.vx, s.velocity.vy) < .04) {
+      std::hypot(s.velocity.vx, s.velocity.vy) < .04)
+    {
       progress = corner;
       m = path.match(s.pose, progress, progress + .05);
     }
@@ -137,11 +146,12 @@ std::vector<Velocity> Controller::seed(
       const double yaw_rate =
         heading.strength *
         (speed * heading.curvature +
-         std::clamp(1.5 * match.error, -config_.max_yaw_rate, config_.max_yaw_rate));
-      if (turn_first)
+        std::clamp(1.5 * match.error, -config_.max_yaw_rate, config_.max_yaw_rate));
+      if (turn_first) {
         desired = {0, 0, yaw_rate};
-      else
+      } else {
         desired.wz = yaw_rate;
+      }
     }
     const double terminal_wz = terminal_yaw_request(config_, input, s.pose.yaw);
     if (std::abs(terminal_wz) > 1e-9) {
@@ -154,29 +164,34 @@ std::vector<Velocity> Controller::seed(
     // Filter only corrections smaller than the wheel tracking tolerance.
     // A fixed 2 cm pose gate can hide a large steering correction at low speed.
     bool stopped = true;
-    for (double v : s.wheel_speeds) stopped &= std::abs(v) < config_.limits.stopped_speed;
+    for (double v : s.wheel_speeds) {
+      stopped &= std::abs(v) < config_.limits.stopped_speed;
+    }
     const auto nominal_unit = reference.unit(progress, s.pose.yaw);
     Velocity nominal{speed * nominal_unit.vx, speed * nominal_unit.vy, speed * nominal_unit.wz};
-    if (!geometric_heading && stopped && stable_nominal(config_, s, m, speed, nominal, desired))
+    if (!geometric_heading && stopped && stable_nominal(config_, s, m, speed, nominal, desired)) {
       desired = nominal;
-    if (!stopped) initial_intent = false;
+    }
+    if (!stopped) {initial_intent = false;}
     if (intent && stopped && initial_intent) {
       const auto target = swerve_chassis_core::inverse(
         config_.geometry, {intent->vx, intent->vy, intent->wz}, s.generator.command.steering);
       bool aligning = false;
-      for (std::size_t w = 0; w < 4; ++w)
+      for (std::size_t w = 0; w < 4; ++w) {
         aligning |=
           std::abs(target.steering[w] - s.steering[w]) > .8 * config_.limits.tracking_tolerance;
-      if (aligning) desired = *intent;
+      }
+      if (aligning) {desired = *intent;}
     }
-    if (input.departure)
+    if (input.departure) {
       desired = {
         speed * input.departure->vx, speed * input.departure->vy, speed * input.departure->wz};
+    }
     auto v = model_.condition(
       desired, s.requested, s.generator.command.steering, i ? config_.model_dt : input.dt);
     out.push_back(v);
     auto next = model_.rollout(s, {v});
-    if (next.valid) s = next.states.back();
+    if (next.valid) {s = next.states.back();}
   }
   return out;
 }
@@ -191,9 +206,11 @@ Result Controller::compute(const Input & source)
     (source.alignment && !finite(*source.alignment)) ||
     (source.departure && !finite(*source.departure)) || !std::isfinite(source.dt) ||
     source.dt <= 0 || source.dt > 1 ||
-    std::any_of(source.path.begin(), source.path.end(), [](Pose p) { return !finite(p); }) ||
+    std::any_of(source.path.begin(), source.path.end(), [](Pose p) {return !finite(p);}) ||
     !std::isfinite(PathView(source.path).length()))
+  {
     return compute_tracking(source);
+  }
   if (terminal_hold_requested(config_, source)) {
     branch_.reset();
     return compute_tracking(source);
@@ -204,13 +221,16 @@ Result Controller::compute(const Input & source)
     has_translated_ = true;
   }
   bool stopped = true;
-  for (double v : source.state.wheel_speeds) stopped &= std::abs(v) < config_.limits.stopped_speed;
+  for (double v : source.state.wheel_speeds) {
+    stopped &= std::abs(v) < config_.limits.stopped_speed;
+  }
   // Branch events are short, ordered maneuvers in the same continuous twist
   // space. Their location and exit are held until measured completion.
   if (
     !branch_ && !tracking_start_ && stopped && !source.path.empty() && source.path.size() <= 4096 &&
     model_.valid(source.state) &&
-    std::all_of(source.path.begin(), source.path.end(), [](Pose p) { return finite(p); })) {
+    std::all_of(source.path.begin(), source.path.end(), [](Pose p) {return finite(p);}))
+  {
     try {
       PathView path(source.path);
       const auto match = path.start_match(source.state.pose);
@@ -222,22 +242,25 @@ Result Controller::compute(const Input & source)
       const Velocity nominal{
         speed * desired_unit.vx, speed * desired_unit.vy, speed * desired_unit.wz};
       auto feedback = feedback_request(config_, source.state, match, speed, actual_unit);
-      if (stable_nominal(config_, source.state, match, speed, nominal, feedback))
+      if (stable_nominal(config_, source.state, match, speed, nominal, feedback)) {
         feedback = nominal;
+      }
       const auto nominal_wheels = swerve_chassis_core::inverse(
         config_.geometry, {nominal.vx, nominal.vy, nominal.wz}, source.state.steering);
       const auto feedback_wheels = swerve_chassis_core::inverse(
         config_.geometry, {feedback.vx, feedback.vy, feedback.wz}, source.state.steering);
       bool current_branch = false;
-      for (std::size_t w = 0; w < 4; ++w)
+      for (std::size_t w = 0; w < 4; ++w) {
         current_branch |= std::abs(nominal_wheels.steering[w] - source.state.steering[w]) >
-                            swerve_chassis_core::pi / 2 ||
-                          std::abs(nominal_wheels.steering[w] - feedback_wheels.steering[w]) >
-                            swerve_chassis_core::pi / 2;
+          swerve_chassis_core::pi / 2 ||
+          std::abs(nominal_wheels.steering[w] - feedback_wheels.steering[w]) >
+          swerve_chassis_core::pi / 2;
+      }
       double boundary = reference.next_branch(match.arc);
-      if (current_branch && (boundary < 0 || boundary > .10)) boundary = 0;
+      if (current_branch && (boundary < 0 || boundary > .10)) {boundary = 0;}
       if (
-        boundary >= 0 && boundary < .10 && match.error < 2 * config_.path_corridor && speed > .01) {
+        boundary >= 0 && boundary < .10 && match.error < 2 * config_.path_corridor && speed > .01)
+      {
         const double departure =
           std::min(path.length(), match.arc + boundary + std::max(.08, boundary + .04));
         Pose exit = path.at(departure);
@@ -277,9 +300,10 @@ Result Controller::compute(const Input & source)
         config_.geometry, {event.alignment.vx, event.alignment.vy, event.alignment.wz},
         source.state.steering);
       bool aligned = true;
-      for (std::size_t w = 0; w < 4; ++w)
+      for (std::size_t w = 0; w < 4; ++w) {
         aligned &= std::abs(target.steering[w] - source.state.steering[w]) <
-                   .8 * config_.limits.tracking_tolerance;
+          .8 * config_.limits.tracking_tolerance;
+      }
       if (aligned) {
         event.origin = source.state.pose;
         event.exit.yaw = event.origin.yaw;
@@ -290,7 +314,7 @@ Result Controller::compute(const Input & source)
     const double length = distance(event.origin, event.exit);
     const double dx = event.exit.x - event.origin.x, dy = event.exit.y - event.origin.y;
     const double px = source.state.pose.x - event.origin.x,
-                 py = source.state.pose.y - event.origin.y;
+      py = source.state.pose.y - event.origin.y;
     const double along = length > 1e-6 ? (px * dx + py * dy) / length : length;
     const double cross = length > 1e-6 ? std::abs(px * dy - py * dx) / length : 0;
     if (event.phase == 3 && along >= length - .04 && cross < .06) {
@@ -351,27 +375,28 @@ Result Controller::compute_tracking(const Input & input)
   const auto begin = std::chrono::steady_clock::now();
   Result result;
   auto finish = [&]() {
-    result.compute_ms =
-      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
-    return result;
-  };
+      result.compute_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+      return result;
+    };
   if (
     input.path.empty() || input.path.size() > 4096 || !model_.valid(input.state) ||
     !finite(input.state.velocity) || !finite(input.goal) || !input.goal_tolerance.valid() ||
     (input.alignment && !finite(*input.alignment)) ||
     (input.departure && !finite(*input.departure)) || !std::isfinite(input.dt) || input.dt <= 0 ||
     input.dt > 1 ||
-    std::any_of(input.path.begin(), input.path.end(), [](Pose p) { return !finite(p); }) ||
-    !std::isfinite(PathView(input.path).length())) {
+    std::any_of(input.path.begin(), input.path.end(), [](Pose p) {return !finite(p);}) ||
+    !std::isfinite(PathView(input.path).length()))
+  {
     result.diagnostics.invalid_input = 1;
     reset();
     return finish();
   }
   warm_elapsed_ += input.dt;
   if (!warm_.empty()) {
-    auto shift = warm_elapsed_ >= warm_.size() * config_.model_dt
-                   ? warm_.size()
-                   : static_cast<std::size_t>(warm_elapsed_ / config_.model_dt);
+    auto shift = warm_elapsed_ >= warm_.size() * config_.model_dt ?
+      warm_.size() :
+      static_cast<std::size_t>(warm_elapsed_ / config_.model_dt);
     if (shift) {
       warm_.erase(warm_.begin(), warm_.begin() + shift);
       warm_.resize(config_.horizon, warm_.empty() ? Velocity{} : warm_.back());
@@ -390,8 +415,8 @@ Result Controller::compute_tracking(const Input & input)
                  std::max(
                    distance(input.state.pose, input.goal) / config_.approach_distance,
                    std::abs(wrap_angle(input.state.pose.yaw - input.goal.yaw)) / 0.5),
-                 0.02, 1.0)
-             : 1.0;
+                 0.02, 1.0) :
+    1.0;
   double best = std::numeric_limits<double>::infinity();
   std::vector<Velocity> selected;
   Trajectory selected_trace;
@@ -402,8 +427,9 @@ Result Controller::compute_tracking(const Input & input)
       input.path, config_, input.speed_preview, reference_arc, input.dt, &input.state);
     context.reference = reference.get();
     bool wheels_stopped = true;
-    for (double v : input.state.wheel_speeds)
+    for (double v : input.state.wheel_speeds) {
       wheels_stopped &= std::abs(v) < config_.limits.stopped_speed;
+    }
     const auto initial_heading = reference->heading(reference_arc, input.reaches_goal());
     const auto initial_match =
       match_geometric_heading(input.state.pose.yaw, initial_heading.yaw, config_);
@@ -411,23 +437,24 @@ Result Controller::compute_tracking(const Input & input)
     // has been cropped to its outgoing leg. Hold steering intent on departure.
     const auto * section = input.speed_preview.plan;
     const bool near_passed_corner =
-      section ? section->just_passed_corner(input.speed_preview.start_arc + reference_arc)
-              : reference->just_passed_corner(reference_arc);
+      section ? section->just_passed_corner(input.speed_preview.start_arc + reference_arc) :
+      reference->just_passed_corner(reference_arc);
     const bool offer_heading_alignment =
       !(has_translated_ && near_passed_corner) && !input.alignment && !input.departure &&
       !terminal_hold &&
       prefers_heading_alignment(
         initial_heading.strength, initial_match, path.next_corner(reference_arc) - reference_arc,
         config_);
-    if (input.departure || terminal_hold || offer_heading_alignment) reorientation_.reset();
+    if (input.departure || terminal_hold || offer_heading_alignment) {reorientation_.reset();}
     if (reorientation_) {
       const auto target = swerve_chassis_core::inverse(
         config_.geometry, {reorientation_->vx, reorientation_->vy, reorientation_->wz},
         input.state.steering);
       bool aligned = true;
-      for (std::size_t w = 0; w < 4; ++w)
+      for (std::size_t w = 0; w < 4; ++w) {
         aligned &= std::abs(target.steering[w] - input.state.steering[w]) <
-                   .8 * config_.limits.tracking_tolerance;
+          .8 * config_.limits.tracking_tolerance;
+      }
       if (aligned || !wheels_stopped) {
         reorientation_.reset();
         warm_.clear();
@@ -436,7 +463,8 @@ Result Controller::compute_tracking(const Input & input)
     }
     if (
       wheels_stopped && !reorientation_ && !input.departure && !terminal_hold &&
-      !offer_heading_alignment) {
+      !offer_heading_alignment)
+    {
       const auto match = PathView(input.path).start_match(input.state.pose);
       const double speed = reference->speed(match.arc);
       const auto nominal_unit = reference->unit(match.arc, input.state.pose.yaw);
@@ -476,17 +504,20 @@ Result Controller::compute_tracking(const Input & input)
       if (std::hypot(intent.vx, intent.vy) + std::abs(intent.wz) > .01) {
         const auto target = swerve_chassis_core::inverse(
           config_.geometry, {intent.vx, intent.vy, intent.wz}, input.state.steering);
-        for (std::size_t w = 0; w < 4; ++w)
+        for (std::size_t w = 0; w < 4; ++w) {
           if (
             std::abs(target.steering[w] - input.state.steering[w]) >
             config_.limits.tracking_tolerance)
+          {
             reorientation_ = intent;
+          }
+        }
       }
     }
     context.initial_intent =
-      input.alignment
-        ? &*input.alignment
-        : (input.departure ? &*input.departure : (reorientation_ ? &*reorientation_ : nullptr));
+      input.alignment ?
+      &*input.alignment :
+      (input.departure ? &*input.departure : (reorientation_ ? &*reorientation_ : nullptr));
     context.alignment_only = input.alignment.has_value();
     for (auto & critic : critics_) {
       try {
@@ -496,8 +527,8 @@ Result Controller::compute_tracking(const Input & input)
         throw;
       }
     }
-    auto fresh = terminal_hold ? std::vector<Velocity>(config_.horizon)
-                               : seed(input, *reference, reorientation_);
+    auto fresh = terminal_hold ? std::vector<Velocity>(config_.horizon) :
+      seed(input, *reference, reorientation_);
     const bool heading_proposal_enabled =
       config_.samples >= 6 && config_.geometric_heading_weight > 0 && !input.alignment &&
       !input.departure && !reorientation_ && !terminal_hold && path.length() > 1e-8;
@@ -508,7 +539,9 @@ Result Controller::compute_tracking(const Input & input)
         config_.geometry, {input.alignment->vx, input.alignment->vy, input.alignment->wz},
         input.state.steering);
       double peak = 1e-9;
-      for (double v : target.speed) peak = std::max(peak, std::abs(v));
+      for (double v : target.speed) {
+        peak = std::max(peak, std::abs(v));
+      }
       const double scale = .5 * config_.limits.stopped_speed / peak;
       fresh.assign(
         config_.horizon,
@@ -524,19 +557,23 @@ Result Controller::compute_tracking(const Input & input)
       config_.geometry, {fresh.front().vx, fresh.front().vy, fresh.front().wz},
       input.state.steering);
     bool stopped = true;
-    for (double v : input.state.wheel_speeds) stopped &= std::abs(v) < config_.limits.stopped_speed;
-    for (std::size_t w = 0; w < 4; ++w)
+    for (double v : input.state.wheel_speeds) {
+      stopped &= std::abs(v) < config_.limits.stopped_speed;
+    }
+    for (std::size_t w = 0; w < 4; ++w) {
       result.presteering |=
         stopped && std::abs(initial_intent.steering[w] - input.state.steering[w]) >
-                     config_.limits.tracking_tolerance;
+        config_.limits.tracking_tolerance;
+    }
     result.reorientation_active = reorientation_.has_value();
     auto intent = swerve_chassis_core::inverse(
       config_.geometry, {fresh[0].vx, fresh[0].vy, fresh[0].wz},
       input.state.generator.command.steering);
     double alignment = 1;
-    for (std::size_t i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < 4; ++i) {
       alignment =
         std::min(alignment, std::max(0., std::cos(intent.steering[i] - input.state.steering[i])));
+    }
     alignment *= alignment;
     result.noise_scale = noise_scale * alignment;
     bool rotation_only = PathView(input.path).length() < 1e-6;
@@ -544,59 +581,65 @@ Result Controller::compute_tracking(const Input & input)
       !input.alignment && rotation_only &&
       std::abs(wrap_angle(input.goal.yaw - input.state.pose.yaw)) > .02;
     auto mean = !terminal_hold && !input.alignment && !input.departure && !reorientation_ &&
-                    warm_.size() == config_.horizon
-                  ? warm_
-                  : fresh;
+      warm_.size() == config_.horizon ?
+      warm_ :
+      fresh;
     auto score = [&](const std::vector<Trajectory> & traces) {
-      std::vector<double> costs(traces.size(), 0);
-      std::vector<Rejection> rejected(traces.size(), Rejection::None);
-      for (std::size_t i = 0; i < traces.size(); ++i)
-        if (!traces[i].valid) {
-          rejected[i] = traces[i].rejection;
-          costs[i] = std::numeric_limits<double>::infinity();
+        std::vector<double> costs(traces.size(), 0);
+        std::vector<Rejection> rejected(traces.size(), Rejection::None);
+        for (std::size_t i = 0; i < traces.size(); ++i) {
+          if (!traces[i].valid) {
+            rejected[i] = traces[i].rejection;
+            costs[i] = std::numeric_limits<double>::infinity();
+          }
         }
-      for (const auto & critic : critics_) {
-        try {
-          critic->score(context, traces, costs);
-          if (costs.size() != traces.size()) throw std::runtime_error("critic changed batch size");
-        } catch (...) {
-          ++result.diagnostics.critic_errors;
-          throw;
+        for (const auto & critic : critics_) {
+          try {
+            critic->score(context, traces, costs);
+            if (costs.size() != traces.size()) {
+              throw std::runtime_error("critic changed batch size");
+            }
+          } catch (...) {
+            ++result.diagnostics.critic_errors;
+            throw;
+          }
+          for (std::size_t i = 0; i < traces.size(); ++i) {
+            if (!std::isfinite(costs[i]) && rejected[i] == Rejection::None) {
+              rejected[i] = critic->rejection_reason();
+            }
+          }
         }
-        for (std::size_t i = 0; i < traces.size(); ++i)
-          if (!std::isfinite(costs[i]) && rejected[i] == Rejection::None)
-            rejected[i] = critic->rejection_reason();
-      }
-      for (std::size_t i = 0; i < traces.size(); ++i) {
+        for (std::size_t i = 0; i < traces.size(); ++i) {
         // A later custom critic must not revive a rejected candidate.
-        if (!traces[i].valid || rejected[i] != Rejection::None)
-          costs[i] = std::numeric_limits<double>::infinity();
-        switch (rejected[i]) {
-          case Rejection::InvalidState:
-            ++result.diagnostics.invalid_state;
-            break;
-          case Rejection::InvalidControl:
-            ++result.diagnostics.invalid_control;
-            break;
-          case Rejection::ActuatorResidual:
-            ++result.diagnostics.actuator_residual;
-            break;
-          case Rejection::GeneratorError:
-            ++result.diagnostics.generator_error;
-            break;
-          case Rejection::Collision:
-            ++result.diagnostics.collision_rejected;
-            break;
-          case Rejection::Critic:
-            ++result.diagnostics.critic_rejected;
-            break;
-          case Rejection::None:
-            break;
+          if (!traces[i].valid || rejected[i] != Rejection::None) {
+            costs[i] = std::numeric_limits<double>::infinity();
+          }
+          switch (rejected[i]) {
+            case Rejection::InvalidState:
+              ++result.diagnostics.invalid_state;
+              break;
+            case Rejection::InvalidControl:
+              ++result.diagnostics.invalid_control;
+              break;
+            case Rejection::ActuatorResidual:
+              ++result.diagnostics.actuator_residual;
+              break;
+            case Rejection::GeneratorError:
+              ++result.diagnostics.generator_error;
+              break;
+            case Rejection::Collision:
+              ++result.diagnostics.collision_rejected;
+              break;
+            case Rejection::Critic:
+              ++result.diagnostics.critic_rejected;
+              break;
+            case Rejection::None:
+              break;
+          }
         }
-      }
-      result.evaluated += traces.size();
-      return costs;
-    };
+        result.evaluated += traces.size();
+        return costs;
+      };
     for (std::size_t iteration = 0; iteration < config_.iterations; ++iteration) {
       std::vector<Trajectory> batch;
       batch.reserve(config_.samples);
@@ -604,30 +647,34 @@ Result Controller::compute_tracking(const Input & input)
         auto candidate = k == 1 ? fresh : mean;
         // Always regenerate a slew-limited brake from this cycle's state. It
         // goes through the same rollout and collision checks as every sample.
-        if (k == 2) candidate.assign(config_.horizon, {});
+        if (k == 2) {candidate.assign(config_.horizon, {});}
         // A short validated departure can make progress without committing
         // the entire horizon through another steering event. It is scored
         // alongside the full seed and brake, never forced onto the executor.
-        if (k == 3)
+        if (k == 3) {
           for (auto & u : candidate) {
             u.vx *= .7;
             u.vy *= .7;
             u.wz *= .7;
           }
+        }
         if (k == 4) {
           candidate = fresh;
           for (std::size_t i = std::min<std::size_t>(5, candidate.size()); i < candidate.size();
-               ++i)
+            ++i)
+          {
             candidate[i] = {};
+          }
         }
         // One deterministic proposal makes sustained yaw correction reachable
         // with a small sample budget. The critic still selects the behavior;
         // this proposal uses the same conditioning, rollout and hard checks.
-        if (k == 5 && heading_proposal_enabled) candidate = heading_proposal;
+        if (k == 5 && heading_proposal_enabled) {candidate = heading_proposal;}
         Velocity noise;
         if (
           k >= (heading_proposal_enabled ? 6u : 5u) && !terminal_hold && !reorientation_ &&
           !input.alignment && !input.departure)
+        {
           for (auto & u : candidate) {
             const double a = config_.noise_correlation, b = std::sqrt(1 - a * a);
             noise = {
@@ -635,26 +682,29 @@ Result Controller::compute_tracking(const Input & input)
               a * noise.wz + b * normal_(random_)};
             u = model_.project(
               {u.vx +
-                 (rotation_only ? 0 : config_.noise_linear) * noise_scale * alignment * noise.vx,
-               u.vy +
-                 (rotation_only ? 0 : config_.noise_linear) * noise_scale * alignment * noise.vy,
-               u.wz + config_.noise_angular * noise_scale * alignment * noise.wz});
+                (rotation_only ? 0 : config_.noise_linear) * noise_scale * alignment * noise.vx,
+                u.vy +
+                (rotation_only ? 0 : config_.noise_linear) * noise_scale * alignment * noise.vy,
+                u.wz + config_.noise_angular * noise_scale * alignment * noise.wz});
           }
-        if (hold_rotation_position)
+        }
+        if (hold_rotation_position) {
           for (auto & u : candidate) {
             u.vx = 0;
             u.vy = 0;
           }
+        }
         batch.push_back(conditioned_rollout(input.state, std::move(candidate), input.dt));
       }
       const auto costs = score(batch);
-      for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k)
+      for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k) {
         result.candidates[k] = {
           costs[k], std::isfinite(costs[k]),
           breakdown.size() == batch.size() ? breakdown[k] : TrackingCost{}};
+      }
       const auto winner =
         static_cast<std::size_t>(std::min_element(costs.begin(), costs.end()) - costs.begin());
-      if (!std::isfinite(costs[winner])) break;
+      if (!std::isfinite(costs[winner])) {break;}
       if (costs[winner] < best) {
         best = costs[winner];
         selected = batch[winner].controls;
@@ -669,7 +719,7 @@ Result Controller::compute_tracking(const Input & input)
         const double w = std::exp(-(costs[k] - costs[winner]) / config_.temperature);
         total += w;
         squared += w * w;
-        if (w == 0) continue;
+        if (w == 0) {continue;}
         for (std::size_t t = 0; t < weighted.size(); ++t) {
           weighted[t].vx += w * batch[k].controls[t].vx;
           weighted[t].vy += w * batch[k].controls[t].vy;
@@ -677,7 +727,9 @@ Result Controller::compute_tracking(const Input & input)
         }
       }
       result.effective_samples = total * total / squared;
-      for (auto & u : weighted) u = model_.project({u.vx / total, u.vy / total, u.wz / total});
+      for (auto & u : weighted) {
+        u = model_.project({u.vx / total, u.vy / total, u.wz / total});
+      }
       std::vector<Trajectory> update{
         conditioned_rollout(input.state, std::move(weighted), input.dt)};
       weighted = update.front().controls;
@@ -697,7 +749,7 @@ Result Controller::compute_tracking(const Input & input)
         selected.front().vx * unit.vx + selected.front().vy * unit.vy;
     }
   } catch (...) {
-    if (!result.diagnostics.critic_errors) ++result.diagnostics.controller_errors;
+    if (!result.diagnostics.critic_errors) {++result.diagnostics.controller_errors;}
     reset();
     result.status = Status::NoSolution;
     return finish();
@@ -710,7 +762,9 @@ Result Controller::compute_tracking(const Input & input)
   result.status = Status::Ok;
   result.command.velocity = selected.front();
   result.cost = best;
-  for (const auto & s : selected_trace.states) result.prediction.push_back(s.pose);
+  for (const auto & s : selected_trace.states) {
+    result.prediction.push_back(s.pose);
+  }
   result.controls = selected;
   warm_ = std::move(selected);
   return finish();
@@ -724,22 +778,24 @@ bool Controller::retime(const Input & input, double dt, Result & result)
   if (
     result.status != Status::Ok || result.controls.empty() || !std::isfinite(dt) || dt <= 0 ||
     dt > 1)
+  {
     return false;
+  }
   try {
     auto trace = conditioned_rollout(input.state, result.controls, dt);
-    if (!trace.valid) return false;
+    if (!trace.valid) {return false;}
     auto controls = trace.controls;
     auto timed = input;
     timed.dt = dt;
-    if (result.motion_reference) apply_reference(timed, *result.motion_reference);
+    if (result.motion_reference) {apply_reference(timed, *result.motion_reference);}
     const double reference_arc = PathView(timed.path).start_match(timed.state.pose).arc;
     ReferenceProfile reference(
       timed.path, config_, timed.speed_preview, reference_arc, dt, &timed.state);
     CriticContext context{timed, config_, &reference};
     context.initial_intent =
-      timed.alignment
-        ? &*timed.alignment
-        : (timed.departure ? &*timed.departure : (reorientation_ ? &*reorientation_ : nullptr));
+      timed.alignment ?
+      &*timed.alignment :
+      (timed.departure ? &*timed.departure : (reorientation_ ? &*reorientation_ : nullptr));
     context.alignment_only = timed.alignment.has_value();
     std::vector<TrackingCost> breakdown;
     context.breakdown = &breakdown;
@@ -748,7 +804,7 @@ bool Controller::retime(const Input & input, double dt, Result & result)
     for (auto & critic : critics_) {
       critic->prepare(context);
       critic->score(context, batch, costs);
-      if (costs.size() != 1 || !std::isfinite(costs[0])) return false;
+      if (costs.size() != 1 || !std::isfinite(costs[0])) {return false;}
     }
     result.command.velocity = controls.front();
     result.controls = controls;
@@ -763,7 +819,9 @@ bool Controller::retime(const Input & input, double dt, Result & result)
     result.candidates[5] = {
       result.cost, true, breakdown.size() == 1 ? breakdown[0] : TrackingCost{}};
     result.prediction.clear();
-    for (const auto & state : trace.states) result.prediction.push_back(state.pose);
+    for (const auto & state : trace.states) {
+      result.prediction.push_back(state.pose);
+    }
     warm_ = std::move(controls);
     result.compute_ms +=
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();

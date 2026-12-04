@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Exercise the installed command relay, including its ROS clock and chassis contract."""
+
 import os
 from pathlib import Path
 import signal
@@ -19,7 +20,6 @@ from sensor_msgs.msg import JointState
 from swerve_chassis_msgs.msg import ChassisState
 import yaml
 
-
 NAMESPACE = '/stamp_test'
 
 
@@ -32,12 +32,12 @@ def graph():
     def start(*args):
         processes.append(subprocess.Popen(['ros2', *args], start_new_session=True))
 
-    def wait(predicate, description, *, timeout=10., publish=None):
+    def wait(predicate, description, *, timeout=10.0, publish=None):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if publish:
                 publish()
-            rclpy.spin_once(node, timeout_sec=.01)
+            rclpy.spin_once(node, timeout_sec=0.01)
             if predicate():
                 return
             for process in processes:
@@ -87,8 +87,13 @@ def start_controller(start, tmp_path, sim_time):
         controller['use_sim_time'] = sim_time
     params = tmp_path / 'controller.yaml'
     params.write_text(yaml.safe_dump({NAMESPACE: config}))
-    start('launch', 'swerve_mppi_ros', 'controller.launch.py',
-          f'namespace:={NAMESPACE}', f'parameters:={params}')
+    start(
+        'launch',
+        'swerve_mppi_ros',
+        'controller.launch.py',
+        f'namespace:={NAMESPACE}',
+        f'parameters:={params}',
+    )
 
 
 @pytest.mark.parametrize('sim_time', [False, None])
@@ -98,12 +103,18 @@ def test_legacy_params_without_a_clock(graph, tmp_path, sim_time):
     commands = node.create_publisher(TwistStamped, 'cmd_vel_nav2', 10)
     output = node.create_subscription(TwistStamped, 'cmd_vel', wire.append, 10)
     start_controller(start, tmp_path, sim_time)
-    wait(lambda: commands.get_subscription_count() and output.get_publisher_count(),
-         'relay discovery')
+    wait(
+        lambda: commands.get_subscription_count() and output.get_publisher_count(),
+        'relay discovery',
+    )
 
-    message = command(node.get_clock().now().nanoseconds, .2)
-    wait(lambda: wire, 'a system-time command without /clock', timeout=2.,
-         publish=lambda: commands.publish(message))
+    message = command(node.get_clock().now().nanoseconds, 0.2)
+    wait(
+        lambda: wire,
+        'a system-time command without /clock',
+        timeout=2.0,
+        publish=lambda: commands.publish(message),
+    )
     assert wire[0] == message
 
 
@@ -121,33 +132,60 @@ def test_same_stamp_stop_at_the_future_limit(graph, tmp_path):
     feedback = node.create_publisher(JointState, 'joint_states', 10)
     node.create_subscription(TwistStamped, 'cmd_vel', wire.append, 10)
     node.create_subscription(
-        ChassisState, 'chassis_controller/state', receive_state, qos_profile_sensor_data)
+        ChassisState, 'chassis_controller/state', receive_state, qos_profile_sensor_data
+    )
     start_controller(start, tmp_path, True)
-    start('run', 'swerve_chassis_controller', 'swerve_controller', '--ros-args',
-          '-r', f'__ns:={NAMESPACE}', '-p', 'use_sim_time:=true',
-          '-p', 'cmd_future_tolerance:=0.03', '-p', 'feedback_timeout:=3.0',
-          '-p', 'wall_timeout:=3.0')
-    wait(lambda: commands.get_subscription_count() and feedback.get_subscription_count() and
-         {'cmd_vel_stamp_guard', 'swerve_controller'} <= {
-             endpoint.node_name for endpoint in node.get_subscriptions_info_by_topic('/clock')} and
-         any(endpoint.node_name == 'swerve_controller' for endpoint in
-             node.get_subscriptions_info_by_topic(f'{NAMESPACE}/cmd_vel')),
-         'chassis and relay clock and command subscriptions')
+    start(
+        'run',
+        'swerve_chassis_controller',
+        'swerve_controller',
+        '--ros-args',
+        '-r',
+        f'__ns:={NAMESPACE}',
+        '-p',
+        'use_sim_time:=true',
+        '-p',
+        'cmd_future_tolerance:=0.03',
+        '-p',
+        'feedback_timeout:=3.0',
+        '-p',
+        'wall_timeout:=3.0',
+    )
+    wait(
+        lambda: commands.get_subscription_count()
+        and feedback.get_subscription_count()
+        and {'cmd_vel_stamp_guard', 'swerve_controller'}
+        <= {endpoint.node_name for endpoint in node.get_subscriptions_info_by_topic('/clock')}
+        and any(
+            endpoint.node_name == 'swerve_controller'
+            for endpoint in node.get_subscriptions_info_by_topic(f'{NAMESPACE}/cmd_vel')
+        ),
+        'chassis and relay clock and command subscriptions',
+    )
 
     now = 10_000_000_000
     clock_msg = Clock(clock=ros_stamp(now))
-    wait(lambda: state is not None and nanoseconds(state.header.stamp) == now,
-         'the frozen chassis clock', publish=lambda: clock.publish(clock_msg))
+    wait(
+        lambda: state is not None and nanoseconds(state.header.stamp) == now,
+        'the frozen chassis clock',
+        publish=lambda: clock.publish(clock_msg),
+    )
     joints = JointState()
     joints.header.stamp = clock_msg.clock
-    joints.name = [f'{wheel}_{joint}_joint' for wheel in ('fl', 'fr', 'rl', 'rr')
-                   for joint in ('steering', 'wheel')]
-    joints.position = joints.velocity = [0.] * 8
-    wait(lambda: state.feedback_valid, 'fresh chassis feedback',
-         publish=lambda: feedback.publish(joints))
+    joints.name = [
+        f'{wheel}_{joint}_joint'
+        for wheel in ('fl', 'fr', 'rl', 'rr')
+        for joint in ('steering', 'wheel')
+    ]
+    joints.position = joints.velocity = [0.0] * 8
+    wait(
+        lambda: state.feedback_valid,
+        'fresh chassis feedback',
+        publish=lambda: feedback.publish(joints),
+    )
 
     start_stamp = now - 50_000_000
-    retry_at = 0.
+    retry_at = 0.0
 
     def publish_startup_stop():
         nonlocal start_stamp, retry_at
@@ -156,23 +194,38 @@ def test_same_stamp_stop_at_the_future_limit(graph, tmp_path):
         if wall_time >= retry_at:
             # A repeated stamp cannot recover a stop lost while DDS endpoints match.
             start_stamp += 1_000_000
-            retry_at = wall_time + .1
-            commands.publish(command(start_stamp, 0.))
+            retry_at = wall_time + 0.1
+            commands.publish(command(start_stamp, 0.0))
 
-    wait(lambda: state.fault == 0 and abs(nanoseconds(state.command_stamp) - start_stamp) < 1_000
-         and wire and nanoseconds(wire[-1].header.stamp) == start_stamp,
-         'chassis acknowledgement of the latest startup stop',
-         timeout=2., publish=publish_startup_stop)
+    wait(
+        lambda: state.fault == 0
+        and abs(nanoseconds(state.command_stamp) - start_stamp) < 1_000
+        and wire
+        and nanoseconds(wire[-1].header.stamp) == start_stamp,
+        'chassis acknowledgement of the latest startup stop',
+        timeout=2.0,
+        publish=publish_startup_stop,
+    )
     sequence = state.command_sequence
 
     edge = now + 30_000_000
-    commands.publish(command(edge, .6))
-    wait(lambda: state.fault == 0 and state.command_sequence == sequence + 1 and
-         state.requested_velocity.linear.x == .6, 'motion accepted at the limit', timeout=1.)
-    commands.publish(command(edge, 0.))
-    wait(lambda: state.fault == 0 and state.command_sequence == sequence + 2 and
-         state.requested_velocity.linear.x == 0. and len(wire) >= 3,
-         'same-stamp stop accepted immediately', timeout=1.)
+    commands.publish(command(edge, 0.6))
+    wait(
+        lambda: state.fault == 0
+        and state.command_sequence == sequence + 1
+        and state.requested_velocity.linear.x == 0.6,
+        'motion accepted at the limit',
+        timeout=1.0,
+    )
+    commands.publish(command(edge, 0.0))
+    wait(
+        lambda: state.fault == 0
+        and state.command_sequence == sequence + 2
+        and state.requested_velocity.linear.x == 0.0
+        and len(wire) >= 3,
+        'same-stamp stop accepted immediately',
+        timeout=1.0,
+    )
     assert nanoseconds(state.header.stamp) == now
     assert [nanoseconds(msg.header.stamp) for msg in wire[-2:]] == [edge - 1_000, edge]
-    assert [msg.twist.linear.x for msg in wire[-2:]] == [.6, 0.]
+    assert [msg.twist.linear.x for msg in wire[-2:]] == [0.6, 0.0]

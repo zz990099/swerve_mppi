@@ -8,10 +8,19 @@
 
 #include "swerve_mppi/critic.hpp"
 #include "swerve_mppi/reference.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::CriticContext;
+using swerve_mppi::Input;
+using swerve_mppi::Pose;
+using swerve_mppi::ReferenceProfile;
+using swerve_mppi::TrackingCost;
+using swerve_mppi::Trajectory;
+using swerve_mppi::match_geometric_heading;
+using swerve_mppi::tracking_critics;
+using swerve_mppi::validate;
 void check(bool ok, const char * message)
 {
-  if (!ok) throw std::runtime_error(message);
+  if (!ok) {throw std::runtime_error(message);}
 }
 int main()
 {
@@ -19,7 +28,9 @@ int main()
     Config config;
     ReferenceProfile line({{0, 0, 2}, {5, 0, -2}}, config);
     std::vector<Pose> dense;
-    for (int i = 0; i <= 100; ++i) dense.push_back({.05 * i, 0, std::sin(i)});
+    for (int i = 0; i <= 100; ++i) {
+      dense.push_back({.05 * i, 0, std::sin(i)});
+    }
     ReferenceProfile resampled(dense, config);
     const auto straight = line.heading(2.);
     check(

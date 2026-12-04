@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once
+#include <vector>
+
 #include <swerve_chassis_core/setpoint_generator.hpp>
 
 #include "swerve_mppi/config.hpp"

@@ -44,7 +44,9 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           source install/local_setup.bash
-          python3 swerve_mppi_ros/tests/run_trajectory_rounds.py --chassis-root companion/swerve_gazebo_sim --output artifacts --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 --path-frame map
+          python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
+            --chassis-root companion/swerve_gazebo_sim --output artifacts \
+            --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 --path-frame map
       - name: Add environment to artifacts
         if: always()
         run: |

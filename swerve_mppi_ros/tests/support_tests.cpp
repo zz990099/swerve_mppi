@@ -8,10 +8,24 @@
 #include "swerve_mppi_ros/command_stamp_guard.hpp"
 #include "swerve_mppi_ros/control_support.hpp"
 #include "swerve_mppi_ros/costmap_critic.hpp"
-using namespace swerve_mppi_ros;
+using swerve_mppi::Config;
+using swerve_mppi::GoalPoseTolerance;
+using swerve_mppi::Input;
+using swerve_mppi::Pose;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::Trajectory;
+using swerve_mppi::Velocity;
+using swerve_mppi_ros::ChassisFeedback;
+using swerve_mppi_ros::CommandStampGuard;
+using swerve_mppi_ros::CostmapCritic;
+using swerve_mppi_ros::GoalChecker;
+using swerve_mppi_ros::PathHandler;
+using swerve_mppi_ros::command_interval;
+using swerve_mppi_ros::longitudinal_request_sample;
 void check(bool c, const char * m)
 {
-  if (!c) throw std::runtime_error(m);
+  if (!c) {throw std::runtime_error(m);}
 }
 int main()
 {
@@ -116,7 +130,9 @@ int main()
     path.local({.4, 0, 0});
     check(path.goal_active(), "return leg reaches final approach");
     std::vector<Pose> dense;
-    for (int i = 0; i <= 40; ++i) dense.push_back({0, .8 * i / 40, 0});
+    for (int i = 0; i <= 40; ++i) {
+      dense.push_back({0, .8 * i / 40, 0});
+    }
     PathHandler sparse, sampled;
     sparse.set({{0, 0, 0}, {0, .8, 0}});
     sampled.set(dense);
@@ -149,10 +165,14 @@ int main()
     path.recover({.8, .02, 0});
     check(path.remaining() > 3., "transition rejoin cannot cross an unreached mandatory corner");
     path.set({{0, 0, 0}, {10, 0, 0}});
-    for (int i = 0; i <= 100; ++i) path.local({i * .01, .05, 0});
+    for (int i = 0; i <= 100; ++i) {
+      path.local({i * .01, .05, 0});
+    }
     check(path.progress_arc() > .99, "parallel tracking with five centimetres offset");
     path.local({1, .4, 0});
-    for (int i = 1; i <= 100; ++i) path.local({1 + i * .01, .4, 0});
+    for (int i = 1; i <= 100; ++i) {
+      path.local({1 + i * .01, .4, 0});
+    }
     path.local({2, 0, 0});
     check(path.progress_arc() > 1.99, "rejoin after a lateral detour");
     // The outbound leg is within capture range and a later lap passes even closer.
@@ -174,7 +194,9 @@ int main()
     input.map = {bytes, 2, 2, 1, 0, 0};
     Config config;
     std::vector<Trajectory> batch(4);
-    for (auto & t : batch) t.states.resize(1);
+    for (auto & t : batch) {
+      t.states.resize(1);
+    }
     batch[0].states[0].pose = {0.5, 0.5, 0};
     batch[1].states[0].pose = {1.5, 0.5, 0};
     batch[2].states[0].pose = {0.5, 1.5, 0};

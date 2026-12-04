@@ -9,7 +9,17 @@ runs:
         python3 -m venv "$RUNNER_TEMP/mppi-vcs"
         "$RUNNER_TEMP/mppi-vcs/bin/pip" install vcstool==0.3.0 PyYAML==6.0.3 setuptools==80.9.0
         "$RUNNER_TEMP/mppi-vcs/bin/vcs" import --input dependencies.repos companion
-        expected="$("$RUNNER_TEMP/mppi-vcs/bin/python" -c 'import re, yaml; revision = yaml.safe_load(open("dependencies.repos"))["repositories"]["swerve_gazebo_sim"]["version"]; assert re.fullmatch(r"[0-9a-f]{40}", revision); print(revision)')"
+        expected="$("$RUNNER_TEMP/mppi-vcs/bin/python" - <<'PY'
+        import re
+        import yaml
+
+        with open('dependencies.repos') as lock:
+            revision = yaml.safe_load(lock)['repositories']['swerve_gazebo_sim']['version']
+        if not isinstance(revision, str) or not re.fullmatch(r'[0-9a-f]{40}', revision):
+            raise SystemExit('dependencies.repos needs an exact chassis commit SHA')
+        print(revision)
+        PY
+        )"
         actual="$(git -C companion/swerve_gazebo_sim rev-parse HEAD)"
         test "$actual" = "$expected"
         echo "Chassis $actual ($(uname -m))"
