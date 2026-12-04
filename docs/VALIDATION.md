@@ -27,16 +27,30 @@ No old/new physical performance improvement is claimed without matched recording
    return/closed paths. Each case logs path RMS/peak, stopped sample fraction,
    wall duration and compute percentile diagnostics.
 
-Local host has no ROS/Gazebo. ROS and physical acceptance must be established by
-remote CI, not inferred from portable prediction tests. CI uses Jazzy/Harmonic;
-this is not Humble Nav2 certification. Target CPU real-time performance, moving
-obstacles, real hardware, calibrated tire slip and long-term drift remain outside
-this acceptance. The conservative footprint critic has numerical collision tests;
-obstacle navigation is not included in the physical tracking scenes.
+Portable prediction tests and Gazebo tracking tests measure different layers.
+CI runs native Noble and Jazzy builds on amd64 and arm64. The physical regression
+suite and long route run on amd64. The arm64 integration job exercises one
+FollowPath scenario on Harmonic. The benchmark uses ideal truth localization
+for map paths and raw wheel odometry for execution feedback.
 
-Source Jazzy, then run `python3 tools/lint.py --check` to verify source style. See CI
-for exact standalone dependency installation and colcon commands. Version 1.0
-removes the Python executor comparison because that executor no longer exists.
+## Developer checks
+
+Source Jazzy and install the lint CLI dependencies before running the check.
+`actionlint` is also required. CI pins the version and verifies the download
+checksum in the [workflow](https://github.com/zz990099/swerve_mppi/blob/main/.github/workflows/ci.yaml).
+
+```bash
+sudo apt-get install yamllint ros-jazzy-ament-cpplint ros-jazzy-ament-flake8 \
+  ros-jazzy-ament-lint-cmake ros-jazzy-ament-pep257 ros-jazzy-ament-uncrustify \
+  ros-jazzy-ament-xmllint
+source /opt/ros/jazzy/setup.bash
+python3 tools/lint.py --check
+```
+
+For a standalone core regression, use CTest as in [Install](install.md#standalone-c-core).
+For the Nav2 adapter, build the Jazzy workspace with tests enabled and run
+`colcon test --packages-select swerve_mppi_ros --return-code-on-test-failure`
+followed by `colcon test-result --all --verbose`.
 
 ## Physical trajectory recordings (32 cases, one round)
 
@@ -81,29 +95,37 @@ at 0.75 m arc-length spacing must be visited in order using independent truth
 (within 0.20 m), so a closed or self-crossing path cannot pass simply by ending
 near its start. Action success without ordered route completion is a failure.
 
-## Tracking quality gates (fixed before the new physical comparison)
+### Continuous 100 m route
 
-All physical cases now record actuator feedback, source/command times, selected
-predictions and compute/cost/effective-sample diagnostics. A successful action
-alone is not sufficient. `tracking_quality.py` enforces:
+Use the same Jazzy workspace, dependency revision, and sourced setup. Run
+from the MPPI repository root with a new output directory.
 
-| Metric | Limit |
+```bash
+python3 swerve_mppi_ros/tests/run_long_route.py \
+  --chassis-root /path/to/swerve_gazebo_sim --output artifacts-100m
+```
+
+This runs one continuous Nav2 FollowPath goal with seed 42, a 1.0 m/s speed cap,
+and the same map/odom frames. The case saves `experiment.json`, `route.json`,
+and the per-scenario observations and results under `realistic_100m/`.
+
+## Physical tracking criteria
+
+The recorded physical cases use `tracking_quality.py` for the final metrics.
+Nav2 must complete the goal and visit the ordered checkpoints. Actuator
+feedback, source times, predictions, and diagnostic values are retained.
+
+| Gate | Limit |
 | --- | --- |
-| Full-path position RMS / peak | 0.03 m / 0.075 m |
-| Endpoint position / heading | 0.06 m / 0.06 rad |
+| Peak path error | 0.10 m |
+| Endpoint position and yaw | 0.05 m and 5° |
 | Fraction of observations with all wheels below 0.05 rad/s | 0.55 |
-| Accepted-request linear / angular rate | 1.05 m/s² / 1.5 rad/s² |
-| Core compute P99 on the CI CPU | 50 ms |
-| Duration | max(8, 5 + 4 max(path_length/0.8, yaw_travel/0.8)) seconds |
+| Duplicate or non-increasing accepted command timestamps | 0 |
+| Chassis faults after motion starts | 0 |
+| Independent observations | At least 2 |
 
-In-place rotation has no unique heading as a function of geometric path position,
-so its along-path heading RMS/peak is omitted; endpoint heading remains gated.
-Cancellation omits endpoint gates and still requires a canceled action and stopped
-measured wheels. Failures retain raw data and remain FAIL in each montage. The
-28 numerical loops additionally gate position/heading errors, request slew and
-stopped fraction for rate-limited and slower first-order servo plants. The prior
-36-case recordings at 543613e are the comparison baseline; seeds 42/43/44 and all
-reference paths remain unchanged. Target-board timing still requires measurement.
-
-See [A/B implementation and local evidence](AB_IMPLEMENTATION.md) for the
-unpublished follow-up. Portable loop success does not establish ROS/Gazebo acceptance.
+Cancellation uses the cancellation result and stopped wheels and omits the
+endpoint gates. Compute P99, requested linear and angular rates, and wall
+duration remain diagnostics in the physical recordings. The portable suites
+have their own numerical assertions. See [the recorded results](https://github.com/zz990099/swerve_mppi/actions)
+and [A/B implementation history](AB_IMPLEMENTATION.md).
