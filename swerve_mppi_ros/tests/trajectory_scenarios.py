@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Reference paths in the robot's initial body frame (metres, radians)."""
 import math
 

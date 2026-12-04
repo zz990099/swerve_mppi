@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Format/check C++ with the unchanged ROS Rolling ament configuration."""
 
 import argparse
