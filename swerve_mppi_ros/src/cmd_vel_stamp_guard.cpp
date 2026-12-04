@@ -1,3 +1,6 @@
+// Copyright 2026 zz990099
+// SPDX-License-Identifier: Apache-2.0
+
 #include <geometry_msgs/msg/twist_stamped.hpp>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>

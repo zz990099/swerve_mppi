@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """Stream real observations to CSV; retain partial recordings on a failed case."""
 import csv
 import json

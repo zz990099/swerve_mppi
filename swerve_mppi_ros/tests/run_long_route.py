@@ -1,3 +1,6 @@
+# Copyright 2026 zz990099
+# SPDX-License-Identifier: Apache-2.0
+
 """One reproducible 100 m route in a single Nav2 FollowPath action.
 
 Controller/chassis parameters match the 32-case benchmark
