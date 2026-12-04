@@ -27,7 +27,7 @@ jobs:
     name: mppi-sim-100m
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    container: ros:jazzy-ros-base-noble
+    container: ros:jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
     defaults:
       run:
         shell: bash
@@ -36,7 +36,7 @@ jobs:
       ROS_DOMAIN_ID: '83'
       MPLBACKEND: Agg
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: ./.github/actions/setup-jazzy
         with:
           simulation: 'true'
@@ -45,7 +45,7 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source install/local_setup.bash
           python3 swerve_mppi_ros/tests/run_long_route.py --chassis-root companion/swerve_gazebo_sim --output artifacts/recording
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@a165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
           name: mppi-long-route-100m
