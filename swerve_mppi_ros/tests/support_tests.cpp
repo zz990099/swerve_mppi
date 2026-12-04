@@ -5,10 +5,13 @@
 #include "swerve_mppi_ros/command_stamp_guard.hpp"
 #include "swerve_mppi_ros/control_support.hpp"
 #include "swerve_mppi_ros/costmap_critic.hpp"
+using swerve_mppi::Config;
 using swerve_mppi::GoalPoseTolerance;
 using swerve_mppi::Input;
 using swerve_mppi::Pose;
 using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::Trajectory;
 using swerve_mppi::Velocity;
 using swerve_mppi_ros::ChassisFeedback;
 using swerve_mppi_ros::CommandStampGuard;
@@ -16,9 +19,7 @@ using swerve_mppi_ros::CostmapCritic;
 using swerve_mppi_ros::GoalChecker;
 using swerve_mppi_ros::PathHandler;
 using swerve_mppi_ros::command_interval;
-using swerve_mppi_ros::feedback;
 using swerve_mppi_ros::longitudinal_request_sample;
-using swerve_mppi_ros::seconds;
 void check(bool c, const char * m)
 {
   if (!c) {throw std::runtime_error(m);}
