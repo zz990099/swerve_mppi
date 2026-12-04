@@ -31,6 +31,7 @@ jobs:
       - name: Offline recordings
         if: matrix.arch == 'amd64' && matrix.build_type == 'Release'
         run: |
+          python tools/check_version.py
           python -m pip install PyYAML==6.0.3
           python -m unittest discover -s swerve_mppi_ros/tests -p 'test_*.py' -v
       - name: Standalone core and installed consumer

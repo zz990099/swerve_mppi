@@ -11,6 +11,7 @@ validation:
 nav:
   - Overview: index.md
   - Install: install.md
+  - Versions and release: release.md
   - Integration:
       - Nav2 and chassis: ROS.md
       - Configuration: configuration.md
