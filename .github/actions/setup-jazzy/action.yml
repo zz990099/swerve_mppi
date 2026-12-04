@@ -48,5 +48,4 @@ runs:
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         source /opt/ros/jazzy/setup.bash
-        mkdir -p artifacts
-        python3 tools/ci_metadata.py companion/swerve_gazebo_sim > artifacts/environment.json
+        python3 tools/ci_metadata.py companion/swerve_gazebo_sim > "$RUNNER_TEMP/mppi-environment.json"
