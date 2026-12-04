@@ -4,7 +4,15 @@
 
 #include "swerve_mppi/controller.hpp"
 #include "swerve_mppi_ros/control_support.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::Controller;
+using swerve_mppi::Input;
+using swerve_mppi::PathView;
+using swerve_mppi::Pose;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::distance;
+using swerve_mppi::wrap_angle;
 namespace chassis = swerve_chassis_core;
 int main()
 {
@@ -146,11 +154,12 @@ int main()
           std::cout << "plant=" << plant << " scenario=" << scenario
                     << " simulated_s=" << step * 0.05 << " error=" << distance(s.pose, path.goal())
                     << " rms=" << std::sqrt(square_error / observations) << " peak=" << peak
-                    << " stopped=" << double(tracking_stopped) / std::max(1, tracking_observations)
+                    << " stopped=" << static_cast<double>(tracking_stopped) / std::max(1,
+            tracking_observations)
                     << '\n';
           if (
             std::sqrt(square_error / observations) > .03 || peak > .075 ||
-            double(tracking_stopped) / std::max(1, tracking_observations) > .55)
+            static_cast<double>(tracking_stopped) / std::max(1, tracking_observations) > .55)
           {
             throw std::runtime_error("closed-loop tracking quality gate failed");
           }

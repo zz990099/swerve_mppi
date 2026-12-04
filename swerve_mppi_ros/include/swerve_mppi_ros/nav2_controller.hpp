@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <string>
+
 #include <nav2_core/controller.hpp>
 
 namespace swerve_mppi_ros

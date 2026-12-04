@@ -5,7 +5,16 @@
 
 #include "swerve_mppi/critic.hpp"
 #include "swerve_mppi/reference.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::CriticContext;
+using swerve_mppi::Input;
+using swerve_mppi::Pose;
+using swerve_mppi::ReferenceProfile;
+using swerve_mppi::TrackingCost;
+using swerve_mppi::Trajectory;
+using swerve_mppi::match_geometric_heading;
+using swerve_mppi::tracking_critics;
+using swerve_mppi::validate;
 void check(bool ok, const char * message)
 {
   if (!ok) {throw std::runtime_error(message);}

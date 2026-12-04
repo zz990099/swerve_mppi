@@ -1,7 +1,8 @@
-#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <memory>
-#include <rclcpp/rclcpp.hpp>
 #include <utility>
+
+#include <geometry_msgs/msg/twist_stamped.hpp>
+#include <rclcpp/rclcpp.hpp>
 
 #include "swerve_mppi_ros/command_stamp_guard.hpp"
 

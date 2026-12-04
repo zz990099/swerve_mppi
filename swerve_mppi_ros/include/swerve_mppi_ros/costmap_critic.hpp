@@ -3,6 +3,8 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "swerve_mppi/critic.hpp"
 namespace swerve_mppi_ros

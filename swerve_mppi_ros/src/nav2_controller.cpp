@@ -1,8 +1,9 @@
 #include "swerve_mppi_ros/nav2_controller.hpp"
 
 #include <chrono>
-#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <mutex>
+
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <nav2_core/controller_exceptions.hpp>
 #include <nav2_costmap_2d/costmap_filters/filter_values.hpp>
 #include <pluginlib/class_list_macros.hpp>
@@ -316,7 +317,8 @@ void Nav2Controller::configure(
           stamp - now > r.state_future_tolerance ||
           feedback_time - now > r.state_future_tolerance)
         {
-          if (f.fault) {r.measured.reset();} // A reported fault must still stop control.
+          // A reported fault must still stop control.
+          if (f.fault) {r.measured.reset();}
           return;
         }
         if (r.measured && stamp <= r.state_stamp) {return;}

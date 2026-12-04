@@ -10,7 +10,8 @@
 
 namespace swerve_mppi_ros
 {
-using namespace swerve_mppi;
+// Preserve qualified lookup through this existing public header.
+using namespace swerve_mppi;  // NOLINT(build/namespaces)
 struct GoalTolerance : GoalPoseTolerance
 {
   double linear_speed = 0.035, angular_speed = 0.035, settle = 0.3;
@@ -58,7 +59,7 @@ inline std::optional<LongitudinalRequestSample> longitudinal_request_sample(
 {
   if (!speed) {return std::nullopt;}
   if (previous && std::isfinite(dt) && dt >= 1e-6 && dt <= 1) {
-    return LongitudinalRequestSample{*speed, (*speed - previous->speed) / dt, dt}
+    return LongitudinalRequestSample{*speed, (*speed - previous->speed) / dt, dt};
   }
   return LongitudinalRequestSample{*speed, std::nullopt, 0};
 }

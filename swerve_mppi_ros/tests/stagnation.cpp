@@ -7,7 +7,16 @@
 #include "swerve_mppi/controller.hpp"
 #include "swerve_mppi/ordered_path.hpp"
 #include "swerve_mppi_ros/control_support.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::Controller;
+using swerve_mppi::Input;
+using swerve_mppi::OrderedPath;
+using swerve_mppi::PathView;
+using swerve_mppi::Pose;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::distance;
+using swerve_mppi::wrap_angle;
 namespace chassis = swerve_chassis_core;
 
 std::vector<Pose> scaled(std::vector<Pose> points)
@@ -22,7 +31,7 @@ std::vector<Pose> scaled(std::vector<Pose> points)
     const auto a = points[i - 1], b = points[i];
     int count = std::max(1, static_cast<int>(std::ceil(distance(a, b) / .05)));
     for (int j = 1; j <= count; ++j) {
-      double u = double(j) / count;
+      double u = static_cast<double>(j) / count;
       out.push_back(
         {a.x + u * (b.x - a.x), a.y + u * (b.y - a.y),
           wrap_angle(a.yaw + u * wrap_angle(b.yaw - a.yaw))});

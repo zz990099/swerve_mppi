@@ -3,8 +3,9 @@
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
-#include <swerve_chassis_core/kinematics.hpp>
 #include <vector>
+
+#include <swerve_chassis_core/kinematics.hpp>
 
 #include "swerve_mppi/config.hpp"
 #include "swerve_mppi/path.hpp"

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
+
 #include <geometry_msgs/msg/pose.hpp>
 #include <geometry_msgs/msg/twist.hpp>
-#include <stdexcept>
 #include <swerve_chassis_msgs/msg/chassis_state.hpp>
 
 #include "swerve_mppi/model.hpp"

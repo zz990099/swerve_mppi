@@ -4,8 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <swerve_chassis_core/types.hpp>
 #include <vector>
+
+#include <swerve_chassis_core/types.hpp>
 
 namespace swerve_mppi
 {

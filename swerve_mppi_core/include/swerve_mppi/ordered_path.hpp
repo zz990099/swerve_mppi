@@ -1,5 +1,8 @@
 #pragma once
+#include <algorithm>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "swerve_mppi/path.hpp"
 

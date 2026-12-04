@@ -2,7 +2,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
+
 #include <nav2_core/goal_checker.hpp>
 #include <swerve_chassis_msgs/msg/chassis_state.hpp>
 

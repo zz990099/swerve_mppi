@@ -5,7 +5,24 @@
 
 #include "swerve_mppi/controller.hpp"
 #include "swerve_mppi/reference.hpp"
-using namespace swerve_mppi;
+using swerve_mppi::Config;
+using swerve_mppi::Controller;
+using swerve_mppi::Critic;
+using swerve_mppi::CriticContext;
+using swerve_mppi::Input;
+using swerve_mppi::LongitudinalRequestSample;
+using swerve_mppi::Model;
+using swerve_mppi::PathView;
+using swerve_mppi::Pose;
+using swerve_mppi::ReferenceProfile;
+using swerve_mppi::Rejection;
+using swerve_mppi::State;
+using swerve_mppi::Status;
+using swerve_mppi::TrackingCost;
+using swerve_mppi::Trajectory;
+using swerve_mppi::Velocity;
+using swerve_mppi::rotate_velocity;
+using swerve_mppi::tracking_critics;
 void check(bool condition, const char * message)
 {
   if (!condition) {throw std::runtime_error(message);}

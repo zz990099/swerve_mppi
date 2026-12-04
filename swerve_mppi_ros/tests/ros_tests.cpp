@@ -2,17 +2,22 @@
 #include <rcl/time.h>
 
 #include <chrono>
+#include <thread>
+
 #include <nav2_core/controller.hpp>
 #include <nav2_core/controller_exceptions.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <pluginlib/class_loader.hpp>
-#include <thread>
 
 #include "swerve_mppi_ros/conversions.hpp"
 #include "swerve_mppi_ros/ordered_goal_checker.hpp"
 
 using namespace std::chrono_literals;
-using namespace swerve_mppi_ros;
+using swerve_mppi_ros::OrderedGoalChecker;
+using swerve_mppi_ros::feedback;
+using swerve_mppi_ros::pose;
+using swerve_mppi_ros::pose_message;
+using swerve_mppi_ros::seconds;
 using Observation = swerve_chassis_msgs::msg::ChassisState;
 class GoalCheckerWithoutTolerances : public nav2_core::GoalChecker
 {

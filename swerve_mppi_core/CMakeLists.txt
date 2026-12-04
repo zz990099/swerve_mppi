@@ -23,10 +23,21 @@ if(BUILD_TESTING)
     "-DDEPENDENCY_PREFIX=${CMAKE_PREFIX_PATH}" -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_test.cmake)
 endif()
-install(TARGETS swerve_mppi_core EXPORT swerve_mppi_coreTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(TARGETS swerve_mppi_core EXPORT swerve_mppi_coreTargets
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/ DESTINATION include)
 install(FILES package.xml DESTINATION share/swerve_mppi_core)
-configure_package_config_file(cmake/swerve_mppi_coreConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfig.cmake INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/swerve_mppi_core)
-write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfigVersion.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+configure_package_config_file(
+  cmake/swerve_mppi_coreConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/swerve_mppi_core)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMinorVersion)
 install(EXPORT swerve_mppi_coreTargets NAMESPACE swerve_mppi:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/swerve_mppi_core)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfigVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/swerve_mppi_core)
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/swerve_mppi_coreConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/swerve_mppi_core)
