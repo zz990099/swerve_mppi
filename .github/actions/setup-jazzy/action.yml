@@ -1,0 +1,52 @@
+name: Build Jazzy workspace
+description: Install Jazzy dependencies and build the locked sources
+inputs:
+  testing:
+    description: Build ROS tests and install their dependencies
+    default: 'OFF'
+  simulation:
+    description: Install the Python dependencies of the simulators and plots
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BUILD_TESTING: ${{ inputs.testing }}
+        SIMULATION: ${{ inputs.simulation }}
+      run: |
+        packages=(
+          build-essential cmake git python3-colcon-common-extensions
+          python3-vcstool python3-yaml ros-jazzy-ament-cmake-gtest
+          ros-jazzy-ament-cmake-python ros-jazzy-rosidl-default-generators
+          ros-jazzy-tf2-geometry-msgs ros-jazzy-nav2-controller
+          ros-jazzy-nav2-lifecycle-manager ros-jazzy-ros-gz ros-jazzy-gz-ros2-control
+          ros-jazzy-joint-state-broadcaster ros-jazzy-forward-command-controller
+          ros-jazzy-robot-state-publisher ros-jazzy-xacro
+        )
+        if [[ "$BUILD_TESTING" == ON ]]; then
+          packages+=(python3-pytest ros-jazzy-ament-cmake-pytest)
+        fi
+        if [[ "$SIMULATION" == true ]]; then
+          packages+=(python3-psutil python3-matplotlib)
+        fi
+        apt-get update
+        apt-get install -y --no-install-recommends "${packages[@]}"
+    - uses: ./.github/actions/import-chassis
+    - shell: bash
+      env:
+        BUILD_TESTING: ${{ inputs.testing }}
+      run: |
+        source /opt/ros/jazzy/setup.bash
+        colcon build --base-paths swerve_mppi_core swerve_mppi_ros companion \
+          --packages-up-to swerve_mppi_ros --event-handlers console_direct+ \
+          --cmake-args -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror \
+          "-DBUILD_TESTING=$BUILD_TESTING"
+    - shell: bash
+      env:
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        source /opt/ros/jazzy/setup.bash
+        mkdir -p artifacts
+        python3 tools/ci_metadata.py companion/swerve_gazebo_sim > artifacts/environment.json

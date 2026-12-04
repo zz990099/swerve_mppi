@@ -1,0 +1,13 @@
+name: Import locked chassis
+description: Import and verify the chassis repository from dependencies.repos
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        mkdir -p companion
+        vcs import --input dependencies.repos companion
+        expected="$(python3 -c 'import re, yaml; revision = yaml.safe_load(open("dependencies.repos"))["repositories"]["swerve_gazebo_sim"]["version"]; assert re.fullmatch(r"[0-9a-f]{40}", revision); print(revision)')"
+        actual="$(git -C companion/swerve_gazebo_sim rev-parse HEAD)"
+        test "$actual" = "$expected"
+        echo "Chassis $actual ($(uname -m))"

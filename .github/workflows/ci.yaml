@@ -8,80 +8,108 @@ permissions:
   contents: read
 jobs:
   core:
-    runs-on: ubuntu-24.04
+    name: Core (${{ matrix.arch }}, ${{ matrix.build_type }})
+    runs-on: ${{ matrix.runner }}
     strategy:
+      fail-fast: false
       matrix:
-        build_type: [Debug, Release]
+        include:
+          - {arch: amd64, runner: ubuntu-24.04, build_type: Debug}
+          - {arch: amd64, runner: ubuntu-24.04, build_type: Release}
+          - {arch: arm64, runner: ubuntu-24.04-arm, build_type: Release}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: zz990099/swerve_gazebo_sim
-          ref: c4511d8aec74a706bc7563d7a247e26806177369
-          path: companion-chassis
+      - name: Install dependency import tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-vcstool python3-yaml
+      - uses: ./.github/actions/import-chassis
       - uses: actions/setup-python@v5
+        if: matrix.arch == 'amd64' && matrix.build_type == 'Release'
         with:
           python-version: '3.12'
-      - name: Install test and format dependencies
-        run: python -m pip install pyyaml -r tools/requirements-format.txt
-      - name: Check format
-        run: python tools/format.py --check
-      - name: Offline recording and actuator audits
-        if: matrix.build_type == 'Release'
-        run: python -m unittest discover -s swerve_mppi_ros/tests -p 'test_*.py' -v
+      - name: Repository format and offline recordings
+        if: matrix.arch == 'amd64' && matrix.build_type == 'Release'
+        run: |
+          python -m pip install -r tools/requirements-format.txt
+          python tools/format.py --check
+          python -m unittest discover -s swerve_mppi_ros/tests -p 'test_*.py' -v
       - name: Standalone core and installed consumer
         run: |
-          cmake -S companion-chassis/swerve_chassis_core -B build-chassis -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install-chassis"
+          cmake -S companion/swerve_gazebo_sim/swerve_chassis_core -B build-chassis \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install-chassis"
           cmake --build build-chassis --parallel 2
           cmake --install build-chassis
-          cmake -S swerve_mppi_core -B build -DCMAKE_PREFIX_PATH="$PWD/install-chassis" -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_FLAGS=-Werror
+          cmake -S swerve_mppi_core -B build -DCMAKE_PREFIX_PATH="$PWD/install-chassis" \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DCMAKE_CXX_FLAGS=-Werror
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure
           cmake --install build --prefix "$PWD/install-core"
       - name: Caller contracts and continuous execution closed loops
         if: matrix.build_type == 'Release'
         run: |
-          cmake -S swerve_mppi_ros/tests/portable -B build-support -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror -DCMAKE_PREFIX_PATH="$PWD/install-core;$PWD/install-chassis"
+          cmake -S swerve_mppi_ros/tests/portable -B build-support -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS=-Werror -DCMAKE_PREFIX_PATH="$PWD/install-core;$PWD/install-chassis"
           cmake --build build-support --parallel 2
           ctest --test-dir build-support --output-on-failure --verbose
   ros:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    name: Jazzy (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     container: ros:jazzy-ros-base-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
     defaults:
       run:
         shell: bash
     env:
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
       ROS_DOMAIN_ID: '83'
-      GZ_PARTITION: swerve-mppi-${{ github.run_id }}
+      MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-jazzy
         with:
-          repository: zz990099/swerve_gazebo_sim
-          ref: c4511d8aec74a706bc7563d7a247e26806177369
-          path: companion-chassis
-      - name: Install Jazzy and Harmonic dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends build-essential cmake python3-colcon-common-extensions python3-psutil ros-jazzy-ament-cmake-gtest ros-jazzy-ament-cmake-pytest ros-jazzy-ament-cmake-python ros-jazzy-rosidl-default-generators python3-pytest ros-jazzy-tf2-geometry-msgs ros-jazzy-nav2-controller ros-jazzy-nav2-lifecycle-manager ros-jazzy-ros-gz ros-jazzy-gz-ros2-control ros-jazzy-joint-state-broadcaster ros-jazzy-forward-command-controller ros-jazzy-robot-state-publisher ros-jazzy-xacro
-      - name: Build chassis and MPPI packages
-        run: |
-          source /opt/ros/jazzy/setup.bash
-          colcon build --base-paths swerve_mppi_core swerve_mppi_ros companion-chassis --packages-up-to swerve_mppi_ros --event-handlers console_direct+ --cmake-args -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Werror -DBUILD_TESTING=ON
+          testing: 'ON'
+          simulation: ${{ matrix.arch == 'arm64' }}
       - name: Test continuous Nav2 lifecycle and state contracts
         run: |
           source /opt/ros/jazzy/setup.bash
           source install/local_setup.bash
-          colcon test --packages-select swerve_mppi_ros --return-code-on-test-failure --event-handlers console_direct+
+          colcon test --packages-select swerve_mppi_ros --return-code-on-test-failure \
+            --event-handlers console_direct+
           colcon test-result --all --verbose
-      # The single 32-case physical round is owned by trajectories.yaml.
+      - name: FollowPath simulation smoke test
+        if: matrix.arch == 'arm64'
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/local_setup.bash
+          python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
+            --chassis-root companion/swerve_gazebo_sim --output artifacts/smoke \
+            --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 \
+            --path-frame map --cases straight
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: jazzy-validation
+          name: jazzy-validation-${{ matrix.arch }}
           path: |
             artifacts/
             log/
             build/swerve_mppi_ros/test_results/
+  required:
+    name: mppi-required
+    runs-on: ubuntu-24.04
+    if: always()
+    needs: [core, ros]
+    env:
+      CORE: ${{ needs.core.result }}
+      ROS: ${{ needs.ros.result }}
+    steps:
+      - name: Validate required results
+        run: |
+          echo "Core: $CORE, ROS: $ROS"
+          test "$CORE" = success && test "$ROS" = success
