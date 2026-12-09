@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(swerve_mppi_ros VERSION 1.0.0 LANGUAGES CXX)
 find_package(ament_cmake REQUIRED)
-find_package(swerve_mppi_core 1.0 CONFIG REQUIRED)
+find_package(swerve_mppi_core ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR} CONFIG REQUIRED)
 set(dependencies
   rclcpp rclcpp_lifecycle std_msgs geometry_msgs nav_msgs diagnostic_msgs
   swerve_chassis_msgs tf2_ros tf2_geometry_msgs nav2_core nav2_costmap_2d pluginlib)

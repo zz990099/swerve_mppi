@@ -21,11 +21,11 @@ No old/new physical performance improvement is claimed without matched recording
 4. ROS plugin tests: plugin loading/cleanup, lifecycle, speed caps, continuous
    output, fault zero/recovery, physical configuration mismatch, TF/map errors,
    stale input and ordered goal completion.
-5. Gazebo/Nav2 FollowPath: eleven independent physical scenarios including combined
-   vx/vy/wz, fixed-heading S curve and live action cancellation, measured by independent Gazebo poses.
-   Endpoint gates are 0.06 m and 0.06 rad; ordered checkpoints are required for
-   return/closed paths. Each case logs path RMS/peak, stopped sample fraction,
-   wall duration and compute percentile diagnostics.
+5. Gazebo/Nav2 FollowPath: 32 independent physical scenarios and one continuous
+   100 m route measured by independent Gazebo poses. The
+   [physical tracking criteria](#physical-tracking-criteria) cover ordered
+   checkpoints, path error, goal pose and stopping. Each case logs path RMS/peak,
+   stopped sample fraction, wall duration and compute percentile diagnostics.
 
 Portable prediction tests and Gazebo tracking tests measure different layers.
 CI runs native Noble and Jazzy builds on amd64 and arm64. The physical regression
@@ -86,9 +86,8 @@ python3 swerve_mppi_ros/tests/plot_trajectories.py artifacts/round_01
 
 The recordings workflow runs one serial round of all 32 cases with seed 42;
 there is no round/seed matrix. It uploads the PNGs, CSV, JSON and process logs.
-Core and ROS interface checks remain in the other workflow, which no longer
-repeats the old eleven-case physical run. These are simulated physics tests,
-not hardware trials or a statistical reliability estimate.
+Core and ROS interface checks run in the main CI workflow. The recorded results
+characterize tracking in simulation for the fixed seed and configuration above.
 
 All translational routes have 12 m reference length in CI. Interior checkpoints
 at 0.75 m arc-length spacing must be visited in order using independent truth

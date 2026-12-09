@@ -24,6 +24,7 @@ if(BUILD_TESTING)
   add_test(NAME geometric_heading COMMAND heading_tests)
   add_test(NAME installed_consumer COMMAND ${CMAKE_COMMAND}
     "-DDEPENDENCY_PREFIX=${CMAKE_PREFIX_PATH}" -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -DMPPI_CORE_VERSION=${PROJECT_VERSION}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_test.cmake)
 endif()
 install(TARGETS swerve_mppi_core EXPORT swerve_mppi_coreTargets
