@@ -1,0 +1,38 @@
+name: Build and verify the local test image
+description: Import the locked chassis, build the image, and test its installed workspace
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends python3-venv
+    - uses: ./.github/actions/import-chassis
+    - shell: bash
+      run: |
+        image="ghcr.io/${GITHUB_REPOSITORY,,}"
+        image_tag="$image:jazzy-test-sha-$GITHUB_SHA"
+        chassis_sha="$(git -C companion/swerve_gazebo_sim rev-parse HEAD)"
+        docker build --platform linux/amd64 --file docker/test.Dockerfile \
+          --build-arg MPPI_REVISION="$GITHUB_SHA" \
+          --build-arg CHASSIS_REVISION="$chassis_sha" \
+          --tag "$image_tag" .
+        {
+          echo "MPPI_IMAGE=$image"
+          echo "MPPI_IMAGE_TAG=$image_tag"
+          echo "CHASSIS_SHA=$chassis_sha"
+        } >> "$GITHUB_ENV"
+    - shell: bash
+      run: |
+        docker run --rm "$MPPI_IMAGE_TAG" bash -ec '
+          python3 -m unittest discover -s swerve_mppi_ros/tests -p "test_*.py" -v
+          cd /opt/mppi_ws
+          colcon test --packages-select swerve_mppi_core swerve_mppi_ros \
+            --return-code-on-test-failure --event-handlers console_direct+
+          colcon test-result --all --verbose
+        '
+        docker run --rm --shm-size=512m "$MPPI_IMAGE_TAG" \
+          python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
+          --chassis-root /opt/mppi_ws/src/swerve_gazebo_sim --output /tmp/mppi-smoke \
+          --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 \
+          --path-frame map --cases straight
