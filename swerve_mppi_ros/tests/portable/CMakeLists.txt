@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 project(swerve_support_tests LANGUAGES CXX)
-find_package(swerve_mppi_core 1.0 CONFIG REQUIRED)
+find_package(swerve_mppi_core CONFIG REQUIRED)
 enable_testing()
 foreach(name support_tests closed_loop stagnation)
   add_executable(${name} ../${name}.cpp)

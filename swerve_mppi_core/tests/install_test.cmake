@@ -13,6 +13,7 @@ file(RENAME "${BUILD_DIR}/consumer-check/install" "${BUILD_DIR}/consumer-check/r
 set(ENV{CMAKE_PREFIX_PATH} "${DEPENDENCY_PREFIX}")
 run("${CMAKE_COMMAND}"
   -S "${SOURCE_DIR}/tests/consumer" -B "${BUILD_DIR}/consumer-check/build"
+  "-DMPPI_CORE_VERSION=${MPPI_CORE_VERSION}"
   "-DCMAKE_PREFIX_PATH=${BUILD_DIR}/consumer-check/relocated")
 run("${CMAKE_COMMAND}" --build "${BUILD_DIR}/consumer-check/build" --parallel 2)
 run("${CMAKE_CTEST_COMMAND}" --test-dir "${BUILD_DIR}/consumer-check/build" --output-on-failure)

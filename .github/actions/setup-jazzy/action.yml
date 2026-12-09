@@ -1,6 +1,12 @@
 name: Build Jazzy workspace
-description: Install Jazzy dependencies and build the locked sources
+description: Install Jazzy dependencies and build MPPI with its chassis dependency
 inputs:
+  chassis-sha:
+    description: SHA of a candidate already checked out at companion/swerve_gazebo_sim
+    default: ''
+  pr-head-sha:
+    description: MPPI pull request head for the run metadata
+    default: ${{ github.event.pull_request.head.sha }}
   testing:
     description: Build ROS tests and install their dependencies
     default: 'OFF'
@@ -32,7 +38,19 @@ runs:
         fi
         apt-get update
         apt-get install -y --no-install-recommends "${packages[@]}"
-    - uses: ./.github/actions/import-chassis
+    - if: inputs.chassis-sha == ''
+      uses: ./.github/actions/import-chassis
+    - if: inputs.chassis-sha != ''
+      shell: bash
+      env:
+        CHASSIS_SHA: ${{ inputs.chassis-sha }}
+      run: |
+        actual="$(git -C companion/swerve_gazebo_sim rev-parse HEAD)"
+        if [[ "$actual" != "$CHASSIS_SHA" ]]; then
+          echo "Expected candidate chassis $CHASSIS_SHA, found $actual" >&2
+          exit 1
+        fi
+        echo "Candidate chassis $actual ($(uname -m))"
     - shell: bash
       env:
         BUILD_TESTING: ${{ inputs.testing }}
@@ -44,7 +62,7 @@ runs:
           "-DBUILD_TESTING=$BUILD_TESTING"
     - shell: bash
       env:
-        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PR_HEAD: ${{ inputs.pr-head-sha }}
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         source /opt/ros/jazzy/setup.bash
