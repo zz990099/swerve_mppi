@@ -1,0 +1,98 @@
+name: Publish local test image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-image.yaml'
+      - '.github/actions/build-test-image/**'
+      - '.github/actions/import-chassis/**'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'dependencies.repos'
+      - 'swerve_mppi_core/**'
+      - 'swerve_mppi_ros/**'
+  pull_request:
+    paths:
+      - '.github/workflows/test-image.yaml'
+      - '.github/actions/build-test-image/**'
+      - '.github/actions/import-chassis/**'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'dependencies.repos'
+      - 'swerve_mppi_core/**'
+      - 'swerve_mppi_ros/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: local-test-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Verify Jazzy test image
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-test-image
+
+  publish:
+    name: Publish verified Jazzy test image
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-test-image
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Push and verify the source-tagged image
+        id: push
+        run: |
+          docker push "$MPPI_IMAGE_TAG"
+          docker pull "$MPPI_IMAGE_TAG"
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$MPPI_IMAGE_TAG")"
+          docker run --rm -i "$digest" python3 - <<'PY'
+          import matplotlib
+          import psutil
+          import rclpy
+          import yaml
+          from ament_index_python.packages import get_package_share_directory
+
+          print(get_package_share_directory('swerve_mppi_ros'))
+          print(get_package_share_directory('swerve_gazebo_sim'))
+          PY
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Publish the convenience tag and record provenance
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          docker tag "$IMAGE_DIGEST" "$MPPI_IMAGE:jazzy-test"
+          docker push "$MPPI_IMAGE:jazzy-test"
+          {
+            echo '### Local test image (linux/amd64)'
+            printf 'Image: `%s:jazzy-test`\n' "$MPPI_IMAGE"
+            printf 'Pinned image: `%s`\n' "$IMAGE_DIGEST"
+            printf 'MPPI: `%s`\nChassis: `%s`\n' "$GITHUB_SHA" "$CHASSIS_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

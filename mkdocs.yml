@@ -19,6 +19,7 @@ nav:
       - Migration: migration.md
   - Verification:
       - Build and simulation tests: VALIDATION.md
+      - Local test image: LOCAL_TEST_IMAGE.md
       - Trajectory cases: TRAJECTORY_CASES.md
       - Map frame: MAP_FRAME_VALIDATION.md
   - Development records:

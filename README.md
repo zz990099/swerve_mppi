@@ -15,6 +15,9 @@ chassis dependency, a clean Jazzy build, and the Gazebo demo. The
 [documentation index](docs/index.md) links to controller configuration, Nav2
 integration, migration, and reproducible tests.
 
+The [Jazzy test image](docs/LOCAL_TEST_IMAGE.md) provides a prebuilt amd64 workspace
+for running the Gazebo trajectory benchmarks locally.
+
 [Apache-2.0](LICENSE) · [Contributing](CONTRIBUTING.md) ·
 [CI results](https://github.com/zz990099/swerve_mppi/actions) ·
 [Releases](https://github.com/zz990099/swerve_mppi/releases)
