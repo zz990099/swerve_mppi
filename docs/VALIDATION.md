@@ -78,6 +78,12 @@ domain, partition and shared memory usage in `resources.json`. Check
 `startup.json` for readiness timings and unmet conditions and `cleanup.json`
 for exit codes, escalation and surviving processes. If cleanup fails, the
 runner stops before launching another case. No case is retried.
+The physical runner passes `controller_autostart:=false` and waits for the
+simulation clock, wheel odometry, truth, TF and the management service before
+requesting Nav2 STARTUP once. The probe requires a successful manager response,
+the action server and a fresh ACTIVE state within the original 90 s window.
+An unanswered GetState read expires after 1 s. The launcher still autostarts
+by default outside the physical runner.
 An existing round directory is rejected rather than overwritten.
 
 Every case streams independent Gazebo observations and wheel odometry to

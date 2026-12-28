@@ -38,6 +38,7 @@ def controller_nodes(context):
         (param.value for param in reversed(resolved) if param.name == 'use_sim_time'), False
     )
     clock = {'use_sim_time': use_sim_time}
+    autostart = LaunchConfiguration('controller_autostart').perform(context) == 'true'
     return [
         Node(
             package='nav2_controller',
@@ -62,7 +63,9 @@ def controller_nodes(context):
             name='lifecycle_manager_controller',
             namespace=namespace,
             output='screen',
-            parameters=[{**clock, 'autostart': True, 'node_names': ['controller_server']}],
+            parameters=[
+                {**clock, 'autostart': autostart, 'node_names': ['controller_server']}
+            ],
         ),
     ]
 
@@ -71,6 +74,9 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument('namespace', default_value=''),
+            DeclareLaunchArgument(
+                'controller_autostart', default_value='true', choices=['true', 'false']
+            ),
             DeclareLaunchArgument(
                 'parameters',
                 default_value=PathJoinSubstitution(

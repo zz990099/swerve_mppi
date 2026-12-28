@@ -26,6 +26,9 @@ def generate_launch_description():
             DeclareLaunchArgument('y', default_value='0'),
             DeclareLaunchArgument('yaw', default_value='0'),
             DeclareLaunchArgument('headless', default_value='false'),
+            DeclareLaunchArgument(
+                'controller_autostart', default_value='true', choices=['true', 'false']
+            ),
             DeclareLaunchArgument('publish_ground_truth', default_value='false'),
             DeclareLaunchArgument(
                 'parameters',
@@ -59,7 +62,10 @@ def generate_launch_description():
                         [FindPackageShare('swerve_mppi_ros'), 'launch', 'controller.launch.py']
                     )
                 ),
-                launch_arguments={'parameters': LaunchConfiguration('parameters')}.items(),
+                launch_arguments={
+                    'parameters': LaunchConfiguration('parameters'),
+                    'controller_autostart': LaunchConfiguration('controller_autostart'),
+                }.items(),
             ),
         ]
     )
