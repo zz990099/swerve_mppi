@@ -72,15 +72,24 @@ def stop_case(roots, tracked, logs):
             if not live or time.monotonic() >= deadline:
                 break
             time.sleep(0.05)
+    # A disappearing task may already be a zombie before waitpid can
+    # collect its status. Reap both direct children before reporting success.
+    remaining = {process.pid for process in live}
+    for root in roots:
+        try:
+            root.wait(timeout=0.5)
+            remaining.discard(root.pid)
+        except subprocess.TimeoutExpired:
+            remaining.add(root.pid)
     report = {
         'elapsed_s': time.monotonic() - start,
         'signals': stages,
-        'exit_codes': {root.pid: root.poll() for root in roots},
-        'remaining_pids': [process.pid for process in live],
+        'exit_codes': {root.pid: root.returncode for root in roots},
+        'remaining_pids': sorted(remaining),
     }
     (logs / 'cleanup.json').write_text(json.dumps(report, indent=2) + '\n')
     print(f'Case cleanup: {report}', flush=True)
-    if live:
+    if remaining:
         # Do not let the ordinary per-case error handler continue a dirty round.
         raise ChildProcessError(f'CLEANUP_FAILED: {report}')
 
