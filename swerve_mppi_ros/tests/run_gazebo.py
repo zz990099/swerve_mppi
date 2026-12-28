@@ -55,17 +55,13 @@ def stop_case(roots, tracked, logs):
         if not live:
             break
         stages.append(sig.name)
-        # ros2 launch propagates SIGINT to its children. Sending another one
-        # concurrently can interrupt rclpy while it destroys the node.
+        # Launch forwards SIGINT to direct children. The Gazebo CLI can
+        # start a separate server below that level, so signal it directly.
         leaders = {root.pid for root in roots if root.poll() is None}
         for process in live:
-            if sig == signal.SIGINT and process.pid not in leaders:
-                try:
-                    if os.getsid(process.pid) in leaders:
-                        continue
-                except ProcessLookupError:
-                    continue
             try:
+                if sig == signal.SIGINT and process.ppid() in leaders:
+                    continue
                 # psutil checks process identity before sending each signal.
                 process.send_signal(sig)
             except psutil.NoSuchProcess:
