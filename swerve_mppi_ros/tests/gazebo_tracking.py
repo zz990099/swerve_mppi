@@ -4,6 +4,7 @@
 """Physical path following; optional ideal truth localization via map -> odom."""
 
 import argparse
+import json
 import math
 from pathlib import Path
 import sys
@@ -23,6 +24,7 @@ from rclpy.action import ActionClient
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
+from rclpy.utilities import get_rmw_implementation_identifier
 from swerve_chassis_msgs.msg import ChassisState
 from tf2_msgs.msg import TFMessage
 from tf2_ros import Buffer
@@ -124,31 +126,68 @@ def main():
                 recording.observe(truth.history, odom[0], execution[0])
             if predicate():
                 return
+        if stage != 'ready':
+            missing = [key for key, ready in conditions.items() if not ready]
+            raise AssertionError(f'{stage} timeout, missing={missing}')
         raise AssertionError(f'tracking condition timed out, odom={odom[0]}')
 
+    last_check = 0.0
+    nav2_active = False
+
     def active():
-        if not client.server_is_ready() or not lifecycle.service_is_ready():
+        nonlocal last_check, nav2_active
+        if not lifecycle.service_is_ready():
             return False
         if pending_state[0] is None:
-            pending_state[0] = lifecycle.call_async(GetState.Request())
-            return False
+            if time.monotonic() - last_check >= 0.2:
+                last_check = time.monotonic()
+                pending_state[0] = lifecycle.call_async(GetState.Request())
+            return nav2_active
         if not pending_state[0].done():
-            return False
-        ready = pending_state[0].result().current_state.id == State.PRIMARY_STATE_ACTIVE
+            return nav2_active
+        nav2_active = pending_state[0].result().current_state.id == State.PRIMARY_STATE_ACTIVE
         pending_state[0] = None
-        return ready
+        return nav2_active
+
+    started = time.monotonic()
+    first_ready = {}
+    conditions = {}
+    stage = 'initialization'
+
+    def snapshot():
+        if args.output:
+            report = {
+                'rmw': get_rmw_implementation_identifier(),
+                'stage': stage,
+                'elapsed_s': time.monotonic() - started,
+                'first_ready_s': first_ready,
+                'conditions': conditions,
+            }
+            (args.output / 'startup.json').write_text(json.dumps(report, indent=2) + '\n')
+
+    def startup_ready():
+        conditions.update(
+            clock=node.get_clock().now().nanoseconds > 0,
+            odom=odom[0] is not None,
+            ground_truth=truth.latest is not None,
+            action_server=client.server_is_ready(),
+            nav2_active=active(),
+            tf=args.path_frame == 'odom'
+            or tf_buffer.can_transform('map', 'base_footprint', Time()),
+            chassis_state=execution[0] is not None,
+        )
+        for name, ready in conditions.items():
+            if ready:
+                first_ready.setdefault(name, time.monotonic() - started)
+        # Healthy actuator feedback is checked after publishing the initial zeros.
+        required = ('odom', 'ground_truth', 'action_server', 'nav2_active', 'tf')
+        return all(conditions[key] for key in required)
 
     try:
-        wait(
-            lambda: odom[0] is not None
-            and truth.latest is not None
-            and active()
-            and (
-                args.path_frame == 'odom'
-                or tf_buffer.can_transform('map', 'base_footprint', Time())
-            ),
-            90,
-        )
+        snapshot()
+        wait(startup_ready, 90)
+        stage = 'actuator_feedback'
+        snapshot()
         # Lifecycle activation alone does not mean DDS actuator feedback has
         # arrived. Establish stopped healthy feedback before measuring a case.
         # These zero commands are sent only before any FollowPath goal.
@@ -174,6 +213,9 @@ def main():
                 and max(map(abs, state.wheel_speeds)) < 0.05
                 and node.count_subscribers('/chassis_controller/state') >= 2
             )
+            conditions['chassis_state'] = state is not None
+            conditions['clock'] = now > 0
+            conditions['healthy_feedback'] = healthy
             if not healthy:
                 healthy_since[0] = None
                 return False
@@ -182,6 +224,9 @@ def main():
             return now - healthy_since[0] >= 0.5
 
         wait(feedback_ready, 10)
+        first_ready['healthy_feedback'] = time.monotonic() - started
+        stage = 'ready'
+        snapshot()
         node.destroy_publisher(recovery)
         initial = odom[0].pose.pose
         initial_truth = truth.latest.pose.pose
@@ -402,6 +447,8 @@ def main():
         success = True
     except BaseException as error:
         failure_reason = str(error)
+        if stage != 'ready':
+            snapshot()
         raise
     finally:
         if recording is not None:

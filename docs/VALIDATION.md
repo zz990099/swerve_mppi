@@ -54,12 +54,15 @@ followed by `colcon test-result --all --verbose`.
 
 ## Physical trajectory recordings (32 cases, one round)
 
-With the workspace built and sourced, run:
+Install `ros-jazzy-rmw-cyclonedds-cpp` for CI parity. With the workspace built
+and sourced, use the same environment for both physical benchmarks:
 
 ```bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
   --chassis-root /path/to/swerve_gazebo_sim --output artifacts --rounds 1 \
-  --seed-base 42 --min-path-length 12 --max-speed 1.0 --path-frame map
+  --domain-base 40 --seed-base 42 --min-path-length 12 --max-speed 1.0 --path-frame map
 ```
 
 Install Python matplotlib, PyYAML and psutil. The default is one round with
@@ -68,6 +71,13 @@ fixed seed 42. It independently launches 32 fresh Gazebo/Nav2 cases, including
 spiral, cloverleaf and body-rotation trajectories. See
 [TRAJECTORY_CASES.md](TRAJECTORY_CASES.md) for the full ordered list.
 Use `--cases` to select a subset and `--seed-base` to change the fixed seed.
+CI assigns domains 40–71 and a fresh Gazebo partition per case. With
+`--domain-base`, all cases across the requested rounds must fit in domains
+0–101. Omit the option to inherit the caller's domain. Each case records its
+domain, partition and shared memory usage in `resources.json`. Check
+`startup.json` for readiness timings and unmet conditions and `cleanup.json`
+for exit codes, escalation and surviving processes. If cleanup fails, the
+runner stops before launching another case. No case is retried.
 An existing round directory is rejected rather than overwritten.
 
 Every case streams independent Gazebo observations and wheel odometry to

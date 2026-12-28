@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import subprocess
 
-from plot_trajectories import plot_round
 from run_gazebo import run_case
 from trajectory_scenarios import BENCHMARK_CASES
 
@@ -25,6 +24,7 @@ def main():
     parser.add_argument('--rounds', type=int, default=1)
     parser.add_argument('--start-round', type=int, default=1)
     parser.add_argument('--seed-base', type=int, default=42)
+    parser.add_argument('--domain-base', type=int, help='First ROS domain, one per case')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--cases', nargs='+', choices=BENCHMARK_CASES, default=BENCHMARK_CASES)
     args = parser.parse_args()
@@ -36,6 +36,14 @@ def main():
         not math.isfinite(args.max_speed) or not 0 < args.max_speed <= 1
     ):
         parser.error('max-speed must be finite and in (0, 1] m/s')
+    if args.domain_base is not None and not (
+        0 <= args.domain_base <= 102 - len(args.cases) * args.rounds
+    ):
+        parser.error('all requested domains must fit within 0..101')
+    if len(set(args.cases)) != len(args.cases):
+        parser.error('duplicate cases would overwrite recordings')
+    from plot_trajectories import plot_round
+
     repo = Path(__file__).resolve().parents[2]
     commit = (
         args.commit
@@ -68,13 +76,18 @@ def main():
             + '\n'
         )
         try:
-            for name in args.cases:
+            for index, name in enumerate(args.cases):
+                domain = None
+                if args.domain_base is not None:
+                    offset = (number - args.start_round) * len(args.cases)
+                    domain = args.domain_base + offset + index
                 print(f'ROUND {number} SEED {seed} CASE {name}', flush=True)
                 try:
                     run_case(
                         args.chassis_root.resolve(),
                         directory / name,
                         name,
+                        domain_id=domain,
                         seed=seed,
                         record=True,
                         minimum_length=args.min_path_length,

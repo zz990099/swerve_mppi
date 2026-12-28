@@ -36,11 +36,12 @@ docker run --rm --shm-size=512m \
   ghcr.io/zz990099/swerve_mppi:jazzy-test \
   python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
     --chassis-root /opt/mppi_ws/src/swerve_gazebo_sim \
-    --output /artifacts --rounds 1 --seed-base 42 \
+    --output /artifacts --rounds 1 --seed-base 42 --domain-base 40 \
     --min-path-length 12 --max-speed 1.0 --path-frame map \
     --cases straight
 ```
 
+The image defaults to Cyclone DDS. The command assigns one ROS domain per case.
 Remove `--cases straight` to run all 32 cases. PNGs, CSVs, JSON results and logs
 are written to the mounted `artifacts/` directory. Files are created as root by
 default. The supplied command uses headless Gazebo and does not need X11/GPU

@@ -34,8 +34,8 @@ jobs:
       run:
         shell: bash
     env:
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
       ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
-      ROS_DOMAIN_ID: '83'
       MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -48,7 +48,8 @@ jobs:
           source install/local_setup.bash
           python3 swerve_mppi_ros/tests/run_trajectory_rounds.py \
             --chassis-root companion/swerve_gazebo_sim --output artifacts \
-            --rounds 1 --seed-base 42 --min-path-length 12 --max-speed 1.0 --path-frame map
+            --rounds 1 --domain-base 40 --seed-base 42 \
+            --min-path-length 12 --max-speed 1.0 --path-frame map
       - name: Add environment to artifacts
         if: always()
         run: |

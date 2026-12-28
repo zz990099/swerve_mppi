@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-jazzy-nav2-lifecycle-manager ros-jazzy-ros-gz \
       ros-jazzy-gz-ros2-control ros-jazzy-joint-state-broadcaster \
       ros-jazzy-forward-command-controller ros-jazzy-robot-state-publisher \
-      ros-jazzy-xacro \
+      ros-jazzy-xacro ros-jazzy-rmw-cyclonedds-cpp \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/mppi_ws
@@ -28,6 +28,7 @@ LABEL org.opencontainers.image.revision="${MPPI_REVISION}" \
 # The recording runner reads this value instead of requiring a .git directory.
 ENV MPPI_REVISION=${MPPI_REVISION} \
     GITHUB_SHA=${MPPI_REVISION} \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     ROS_DOMAIN_ID=83 \
     MPLBACKEND=Agg
