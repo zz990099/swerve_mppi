@@ -18,6 +18,7 @@ from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from lifecycle_probe import LifecycleProbe
 from nav2_msgs.action import FollowPath
+from nav2_msgs.srv import ManageLifecycleNodes
 from nav_msgs.msg import Odometry
 from nav_msgs.msg import Path as PathMessage
 import rclpy
@@ -50,6 +51,7 @@ def main():
     parser.add_argument('--chassis-root', type=Path, required=True)
     parser.add_argument('--scenario', choices=tuple(PATHS))
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--start-controller', action='store_true')
     parser.add_argument('--min-path-length', type=float, default=0.0)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--path-frame', choices=('map', 'odom'), default='odom')
@@ -117,6 +119,11 @@ def main():
     client = ActionClient(node, FollowPath, '/follow_path')
     lifecycle = node.create_client(GetState, '/controller_server/get_state')
     probe = LifecycleProbe(lifecycle, GetState.Request)
+    manager = None
+    if args.start_controller:
+        manager = node.create_client(
+            ManageLifecycleNodes, '/lifecycle_manager_controller/manage_nodes'
+        )
     truth = GazeboTruth('/ground_truth/odom', 'gz')
 
     def wait(predicate, timeout):
@@ -151,19 +158,33 @@ def main():
             }
             (args.output / 'startup.json').write_text(json.dumps(report, indent=2) + '\n')
 
+    startup = None
+
     def startup_ready():
-        action_ready = client.server_is_ready()
-        state_id = probe.poll(time.monotonic()) if action_ready else None
+        nonlocal startup
         conditions.update(
             clock=node.get_clock().now().nanoseconds > 0,
             odom=odom[0] is not None,
             ground_truth=truth.latest is not None,
-            action_server=action_ready,
-            nav2_active=state_id == State.PRIMARY_STATE_ACTIVE,
-            tf=args.path_frame == 'odom'
-            or tf_buffer.can_transform('map', 'base_footprint', Time()),
+            tf=tf_buffer.can_transform(args.path_frame, 'base_footprint', Time()),
             chassis_state=execution[0] is not None,
         )
+        if manager is not None:
+            conditions['manager_service'] = manager.service_is_ready()
+            inputs = ('clock', 'odom', 'ground_truth', 'tf', 'manager_service')
+            if startup is None and all(conditions[key] for key in inputs):
+                request = ManageLifecycleNodes.Request()
+                request.command = ManageLifecycleNodes.Request.STARTUP
+                startup = manager.call_async(request)
+                print('Simulation ready, starting Nav2', flush=True)
+            conditions['manager_started'] = startup is not None and startup.done()
+            if conditions['manager_started'] and not startup.result().success:
+                raise AssertionError('Nav2 lifecycle manager rejected STARTUP')
+        action_ready = client.server_is_ready()
+        conditions['action_server'] = action_ready
+        can_query = action_ready and conditions.get('manager_started', True)
+        state_id = probe.poll(time.monotonic()) if can_query else None
+        conditions['nav2_active'] = state_id == State.PRIMARY_STATE_ACTIVE
         for name, ready in conditions.items():
             if ready:
                 first_ready.setdefault(name, time.monotonic() - started)

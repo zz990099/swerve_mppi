@@ -115,12 +115,12 @@ def run_case(
     domain_id=None,
 ):
     logs.mkdir(parents=True, exist_ok=True)
-    launch_options = []
+    launch_options = ['controller_autostart:=false']
     if path_frame == 'map':
         launch_options.extend(
             ['publish_ground_truth_map_tf:=true', 'x:=2.0', 'y:=-1.0', 'yaw:=0.4']
         )
-    probe_options = ['--path-frame', path_frame]
+    probe_options = ['--path-frame', path_frame, '--start-controller']
     if seed is not None or max_speed is not None:
         config = yaml.safe_load(
             (Path(__file__).parents[1] / 'config' / 'controller.yaml').read_text()
@@ -213,7 +213,11 @@ def run_case(
         for name in ('tracking.log', 'gazebo.log'):
             file = logs / name
             if file.exists():
-                print(f'{name}:\n{file.read_text()[-12000:]}', flush=True)
+                content = file.read_text()
+                if name == 'gazebo.log' and (probe is None or probe.returncode != 0):
+                    print(content, flush=True)
+                else:
+                    print(f'{name}:\n{content[-12000:]}', flush=True)
 
 
 def main():
