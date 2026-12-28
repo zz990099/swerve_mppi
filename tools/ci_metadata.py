@@ -21,6 +21,8 @@ def main():
             'dpkg-query',
             '-W',
             '-f=${binary:Package}\t${Version}\n',
+            'ros-jazzy-rmw-*',
+            'ros-jazzy-cyclonedds*',
             'ros-jazzy-nav2-*',
             'ros-jazzy-gz-*-vendor',
             'ros-jazzy-ros-gz*',
@@ -40,6 +42,8 @@ def main():
         'pr_head_sha': os.environ.get('PR_HEAD') or None,
         'architecture': platform.machine(),
         'ros_distro': os.environ.get('ROS_DISTRO', 'jazzy'),
+        'rmw_implementation': os.environ.get('RMW_IMPLEMENTATION'),
+        'discovery_range': os.environ.get('ROS_AUTOMATIC_DISCOVERY_RANGE'),
         'packages': dict(line.split('\t', 1) for line in packages),
     }
     print(json.dumps(data, indent=2, sort_keys=True))

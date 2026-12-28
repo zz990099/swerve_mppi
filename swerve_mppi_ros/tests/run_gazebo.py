@@ -4,6 +4,7 @@
 """Run isolated physical acceptance with bounded process-group cleanup."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import signal
@@ -16,21 +17,83 @@ import psutil
 import yaml
 
 
-def stop(process):
-    if process is None:
-        return
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    try:
-        process.wait(timeout=8)
-    except subprocess.TimeoutExpired:
+def track_children(roots, tracked):
+    for root in roots:
+        if root.poll() is None:
+            try:
+                tracked.update(psutil.Process(root.pid).children(recursive=True))
+            except psutil.NoSuchProcess:
+                pass
+
+
+def live_processes(roots, tracked):
+    # A launch leader can exit before its group. Both Popen calls own a
+    # separate session. Also retain previously observed detached descendants.
+    track_children(roots, tracked)
+    sessions = {root.pid for root in roots}
+    for pid in psutil.pids():
         try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+            if os.getsid(pid) in sessions:
+                tracked.add(psutil.Process(pid))
+        except (ProcessLookupError, psutil.NoSuchProcess):
             pass
-        process.wait(timeout=5)
+    live = []
+    for process in tracked:
+        try:
+            if process.is_running() and process.status() != psutil.STATUS_ZOMBIE:
+                live.append(process)
+        except psutil.NoSuchProcess:
+            pass
+    return live
+
+
+def stop_case(roots, tracked, logs):
+    start = time.monotonic()
+    stages = []
+    live = live_processes(roots, tracked)
+    for sig, grace in ((signal.SIGINT, 5), (signal.SIGTERM, 3), (signal.SIGKILL, 2)):
+        if not live:
+            break
+        stages.append(sig.name)
+        # ros2 launch propagates SIGINT to its children. Sending another one
+        # concurrently can interrupt rclpy while it destroys the node.
+        leaders = {root.pid for root in roots if root.poll() is None}
+        for process in live:
+            if sig == signal.SIGINT and process.pid not in leaders:
+                try:
+                    if os.getsid(process.pid) in leaders:
+                        continue
+                except ProcessLookupError:
+                    continue
+            try:
+                # psutil checks process identity before sending each signal.
+                process.send_signal(sig)
+            except psutil.NoSuchProcess:
+                pass
+        deadline = time.monotonic() + grace
+        while True:
+            live = live_processes(roots, tracked)
+            if not live or time.monotonic() >= deadline:
+                break
+            time.sleep(0.05)
+    report = {
+        'elapsed_s': time.monotonic() - start,
+        'signals': stages,
+        'exit_codes': {root.pid: root.poll() for root in roots},
+        'remaining_pids': [process.pid for process in live],
+    }
+    (logs / 'cleanup.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(f'Case cleanup: {report}', flush=True)
+    if live:
+        # Do not let the ordinary per-case error handler continue a dirty round.
+        raise ChildProcessError(f'CLEANUP_FAILED: {report}')
+
+
+def shm_usage():
+    try:
+        return psutil.disk_usage('/dev/shm')._asdict()
+    except FileNotFoundError:
+        return None
 
 
 def run_case(
@@ -44,6 +107,7 @@ def run_case(
     path_frame='odom',
     timeout_s=200.0,
     probe_script=None,
+    domain_id=None,
 ):
     logs.mkdir(parents=True, exist_ok=True)
     launch_options = []
@@ -77,8 +141,17 @@ def run_case(
     if record:
         probe_options.extend(['--output', str(logs.resolve())])
     environment = dict(os.environ, GZ_PARTITION='mppi_' + uuid.uuid4().hex)
+    if domain_id is not None:
+        environment['ROS_DOMAIN_ID'] = str(domain_id)
+    resources = {
+        'domain': environment.get('ROS_DOMAIN_ID', '0'),
+        'partition': environment['GZ_PARTITION'],
+        'rmw': environment.get('RMW_IMPLEMENTATION'),
+        'shm_before': shm_usage(),
+    }
+    print(f'Case environment: {resources}', flush=True)
     simulation = probe = None
-    descendants = {}
+    descendants = set()
     try:
         with (
             (logs / 'gazebo.log').open('w') as sim_log,
@@ -117,34 +190,21 @@ def run_case(
             )
             deadline = time.monotonic() + timeout_s
             while probe.poll() is None:
-                try:
-                    for child in psutil.Process(simulation.pid).children(recursive=True):
-                        descendants[(child.pid, child.create_time())] = child
-                except psutil.NoSuchProcess:
-                    pass
+                track_children((simulation, probe), descendants)
                 if simulation.poll() is not None:
-                    raise RuntimeError('Gazebo launch exited before acceptance')
+                    raise RuntimeError(f'PROCESS_EXITED: launch={simulation.returncode}')
                 if time.monotonic() > deadline:
                     raise TimeoutError(f'Physical acceptance exceeded {timeout_s:g} seconds')
                 time.sleep(0.2)
             if probe.returncode:
                 raise RuntimeError(f'Physical acceptance failed: {probe.returncode}')
     finally:
-        stop(probe)
-        stop(simulation)
-        remaining = []
-        for child in descendants.values():
-            try:
-                child.terminate()
-                remaining.append(child)
-            except psutil.NoSuchProcess:
-                pass
-        _, alive = psutil.wait_procs(remaining, timeout=3)
-        for child in alive:
-            try:
-                child.kill()
-            except psutil.NoSuchProcess:
-                pass
+        roots = [root for root in (probe, simulation) if root is not None]
+        try:
+            stop_case(roots, descendants, logs)
+        finally:
+            resources['shm_after'] = shm_usage()
+            (logs / 'resources.json').write_text(json.dumps(resources, indent=2) + '\n')
         for name in ('tracking.log', 'gazebo.log'):
             file = logs / name
             if file.exists():
