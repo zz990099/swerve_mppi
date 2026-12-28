@@ -2,4 +2,4 @@ repositories:
   swerve_gazebo_sim:
     type: git
     url: https://github.com/zz990099/swerve_gazebo_sim.git
-    version: abd436dab52e12d8d35ff939983da0c8adc77c7c
+    version: fd886f84091cc17781ce38ce76c0c6d9ca2d30e9

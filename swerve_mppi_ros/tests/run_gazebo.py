@@ -55,17 +55,13 @@ def stop_case(roots, tracked, logs):
         if not live:
             break
         stages.append(sig.name)
-        # ros2 launch propagates SIGINT to its children. Sending another one
-        # concurrently can interrupt rclpy while it destroys the node.
+        # Launch forwards SIGINT to direct children. The Gazebo CLI can
+        # start a separate server below that level, so signal it directly.
         leaders = {root.pid for root in roots if root.poll() is None}
         for process in live:
-            if sig == signal.SIGINT and process.pid not in leaders:
-                try:
-                    if os.getsid(process.pid) in leaders:
-                        continue
-                except ProcessLookupError:
-                    continue
             try:
+                if sig == signal.SIGINT and process.ppid() in leaders:
+                    continue
                 # psutil checks process identity before sending each signal.
                 process.send_signal(sig)
             except psutil.NoSuchProcess:
@@ -76,15 +72,24 @@ def stop_case(roots, tracked, logs):
             if not live or time.monotonic() >= deadline:
                 break
             time.sleep(0.05)
+    # A disappearing task may already be a zombie before waitpid can
+    # collect its status. Reap both direct children before reporting success.
+    remaining = {process.pid for process in live}
+    for root in roots:
+        try:
+            root.wait(timeout=0.5)
+            remaining.discard(root.pid)
+        except subprocess.TimeoutExpired:
+            remaining.add(root.pid)
     report = {
         'elapsed_s': time.monotonic() - start,
         'signals': stages,
-        'exit_codes': {root.pid: root.poll() for root in roots},
-        'remaining_pids': [process.pid for process in live],
+        'exit_codes': {root.pid: root.returncode for root in roots},
+        'remaining_pids': sorted(remaining),
     }
     (logs / 'cleanup.json').write_text(json.dumps(report, indent=2) + '\n')
     print(f'Case cleanup: {report}', flush=True)
-    if live:
+    if remaining:
         # Do not let the ordinary per-case error handler continue a dirty round.
         raise ChildProcessError(f'CLEANUP_FAILED: {report}')
 

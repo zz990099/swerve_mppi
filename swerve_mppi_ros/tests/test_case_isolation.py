@@ -93,3 +93,32 @@ class TestCaseIsolation(unittest.TestCase):
             report = json.loads((logs / 'cleanup.json').read_text())
             self.assertTrue(report['signals'])
             self.assertFalse(report['remaining_pids'])
+
+    def test_interrupt_reaches_nested_server(self):
+        # Model a launcher whose wrapper does not forward signals to its server.
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            server = (
+                'import signal, sys, time\n'
+                'signal.signal(signal.SIGINT, lambda *_: sys.exit(0))\n'
+                'print("ready", flush=True)\n'
+                'time.sleep(15)\n'
+            )
+            wrapper = (
+                'import subprocess, sys\n'
+                'sys.exit(subprocess.call([sys.executable, "-c", sys.argv[1]]))\n'
+            )
+            launch = (
+                'import signal, subprocess, sys\n'
+                'signal.signal(signal.SIGINT, lambda *_: None)\n'
+                'sys.exit(subprocess.call([sys.executable, "-c", *sys.argv[1:]]))\n'
+            )
+            with subprocess.Popen(
+                [sys.executable, '-c', launch, wrapper, server],
+                start_new_session=True, stdout=subprocess.PIPE,
+            ) as leader:
+                self.assertEqual(leader.stdout.readline(), b'ready\n')
+                run_gazebo.stop_case([leader], set(), logs)
+                self.assertEqual(leader.returncode, 0)
+            report = json.loads((logs / 'cleanup.json').read_text())
+            self.assertEqual(report['signals'], ['SIGINT'])
