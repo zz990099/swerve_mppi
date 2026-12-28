@@ -213,15 +213,18 @@ def main():
                 and max(map(abs, state.wheel_speeds)) < 0.05
                 and node.count_subscribers('/chassis_controller/state') >= 2
             )
+            if state is not None:
+                first_ready.setdefault('chassis_state', time.monotonic() - started)
             conditions['chassis_state'] = state is not None
             conditions['clock'] = now > 0
-            conditions['healthy_feedback'] = healthy
+            conditions['healthy_feedback'] = False
             if not healthy:
                 healthy_since[0] = None
                 return False
             if healthy_since[0] is None:
                 healthy_since[0] = now
-            return now - healthy_since[0] >= 0.5
+            conditions['healthy_feedback'] = now - healthy_since[0] >= 0.5
+            return conditions['healthy_feedback']
 
         wait(feedback_ready, 10)
         first_ready['healthy_feedback'] = time.monotonic() - started
@@ -443,7 +446,6 @@ def main():
                 },
                 flush=True,
             )
-        print('PASS Nav2 FollowPath physical tracking and ordered goal completion', flush=True)
         success = True
     except BaseException as error:
         failure_reason = str(error)
@@ -458,8 +460,11 @@ def main():
         client.destroy()
         node.destroy_node()
         rclpy.shutdown()
-    if recording is not None and recording.metadata['status'] != 'passed':
-        raise AssertionError(recording.metadata['quality_failures'])
+    if recording is not None:
+        print('Execution seconds:', recording.metadata['execution_duration_s'], flush=True)
+        if recording.metadata['status'] != 'passed':
+            raise AssertionError(recording.metadata['quality_failures'])
+    print('PASS Nav2 FollowPath physical tracking and ordered goal completion', flush=True)
 
 
 if __name__ == '__main__':

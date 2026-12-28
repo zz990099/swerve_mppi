@@ -55,7 +55,16 @@ def stop_case(roots, tracked, logs):
         if not live:
             break
         stages.append(sig.name)
+        # ros2 launch propagates SIGINT to its children. Sending another one
+        # concurrently can interrupt rclpy while it destroys the node.
+        leaders = {root.pid for root in roots if root.poll() is None}
         for process in live:
+            if sig == signal.SIGINT and process.pid not in leaders:
+                try:
+                    if os.getsid(process.pid) in leaders:
+                        continue
+                except ProcessLookupError:
+                    continue
             try:
                 # psutil checks process identity before sending each signal.
                 process.send_signal(sig)
@@ -74,6 +83,7 @@ def stop_case(roots, tracked, logs):
         'remaining_pids': [process.pid for process in live],
     }
     (logs / 'cleanup.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(f'Case cleanup: {report}', flush=True)
     if live:
         # Do not let the ordinary per-case error handler continue a dirty round.
         raise ChildProcessError(f'CLEANUP_FAILED: {report}')
