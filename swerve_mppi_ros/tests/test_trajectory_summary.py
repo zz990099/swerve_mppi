@@ -57,7 +57,11 @@ class SummaryTests(unittest.TestCase):
         for content in ['{', '[]', '{"status":"running","scenario":"straight"}',
                         json.dumps(dict(self.data, path_peak_m=None))]:
             self.result.write_text(content)
-            self.assertEqual(read_case(self.case)[0]['status'], 'incomplete')
+            data, samples = read_case(self.case)
+            self.assertEqual(data['status'], 'incomplete')
+            self.assertEqual(len(samples), 2)
+        self.result.unlink()
+        self.assertEqual(len(read_case(self.case)[1]), 2)
         self.result.write_text(json.dumps(self.data))
         self.csv.write_text(self.csv.read_text() + '3,4')
         data, samples = read_case(self.case)

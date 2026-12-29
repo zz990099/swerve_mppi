@@ -333,7 +333,9 @@ class Recording:
             self.prediction_writer.writerow([stamp(message), i, x, y, angle])
 
     def _write_metadata(self):
-        (self.directory / 'result.json').write_text(json.dumps(self.metadata, indent=2) + '\n')
+        temporary = self.directory / 'result.tmp'
+        temporary.write_text(json.dumps(self.metadata, indent=2) + '\n')
+        temporary.replace(self.directory / 'result.json')
 
     def observe(self, history, odom):
         for observation in history:

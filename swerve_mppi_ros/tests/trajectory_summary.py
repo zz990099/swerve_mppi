@@ -15,6 +15,22 @@ PLOT_COLUMNS = ('sim_time_s', 'truth_x_m', 'truth_y_m', 'truth_yaw_rad', 'odom_x
 def read_case(case):
     data = {'scenario': case.name}
     samples = []
+    # The recorder streams CSV and updates the verdict independently. Either
+    # file can survive an interruption that leaves the other one unreadable.
+    csv_error = None
+    try:
+        with (case / 'trajectory.csv').open() as stream:
+            for row in csv.DictReader(stream, strict=True):
+                if None in row or None in row.values():
+                    raise ValueError('truncated trajectory row')
+                sample = {k: float(row[k]) for k in PLOT_COLUMNS}
+                if not all(map(math.isfinite, sample.values())) or (
+                    samples and sample['sim_time_s'] <= samples[-1]['sim_time_s']
+                ):
+                    raise ValueError('invalid trajectory sample')
+                samples.append(sample)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, csv.Error) as error:
+        csv_error = str(error)
     complete = False
     try:
         metadata = json.loads((case / 'result.json').read_text())
@@ -26,16 +42,8 @@ def read_case(case):
             isinstance(p, list) and len(p) == 3 and all(map(math.isfinite, p)) for p in points
         ):
             raise ValueError('invalid reference')
-        with (case / 'trajectory.csv').open() as stream:
-            for row in csv.DictReader(stream, strict=True):
-                if None in row or None in row.values():
-                    raise ValueError('truncated trajectory row')
-                sample = {k: float(row[k]) for k in PLOT_COLUMNS}
-                if not all(map(math.isfinite, sample.values())) or (
-                    samples and sample['sim_time_s'] <= samples[-1]['sim_time_s']
-                ):
-                    raise ValueError('invalid trajectory sample')
-                samples.append(sample)
+        if csv_error is not None:
+            raise ValueError(csv_error)
         if len(samples) < 2 or len(samples) != data['samples']:
             raise ValueError('incomplete trajectory')
         if data['status'] not in ('passed', 'failed') or not isinstance(
@@ -65,7 +73,7 @@ def read_case(case):
             data['runner_failure'] = 'cleanup failed'
         if not tracking or data['quality_failures'] or data.get('runner_failure'):
             data['status'] = 'failed'
-    except (OSError, ValueError, TypeError, KeyError, OverflowError, csv.Error) as error:
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as error:
         data.update(status='incomplete', recording_error=str(error))
         if not complete:
             data['tracking_passed'] = False
