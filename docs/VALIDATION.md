@@ -151,13 +151,17 @@ without a predecessor have blank chassis fields. The stopped fraction uses
 matched samples only and fails without any matches. Inspect
 `unmatched_chassis_samples` and `max_chassis_age_s` for coverage and lag.
 
-The recorder checks all four saved streams from the first motion command or
+The recorder checks all five saved streams from the first motion command or
 measured wheel motion through settling. Pre-motion startup latency remains
 visible but is excluded from these checks. Each stream must provide at least
 two active samples. The 250 ms gap bound matches the configured state timeout.
-The 50 ms feedback age bound is one 20 Hz control period. See `coverage` in
+The 50 ms feedback and wheel odometry age bound is one 20 Hz control period. See `coverage` in
 `result.json` for sample counts, gaps and maximum age. Re-rendering rechecks
-the saved coverage for new recordings.
+the saved coverage for new recordings. Each truth row uses the latest wheel
+odometry stamp at or before its source time, even after batched delivery.
+Version 2 recordings require startup, resource and cleanup reports. Both the
+round and the 100 m runner recompute path and endpoint errors, checkpoint
+order and stopped fraction from the saved samples before accepting a result.
 
 `diagnostics.csv` splits wall time into mutex wait (`lock_wait_ms`), input and
 TF preparation (`prepare_ms`), costmap snapshot (`costmap_ms`), controller
@@ -174,11 +178,16 @@ remaining Nav2 loop. `compute_ms` retains the core timer including retiming.
 | Chassis faults after motion starts | 0 |
 | Independent observations | At least 2 |
 | Motion commands | At least one nonzero request |
-| Truth, commands, diagnostics and execution | Maximum gap 0.25 s per stream |
-| Chassis and feedback age at each active truth observation | 0 to 0.05 s |
+| Truth, commands, diagnostics, execution and odometry | Maximum gap 0.25 s per stream |
+| Chassis, feedback and odometry age at each active truth observation | 0 to 0.05 s |
 
-Cancellation uses the cancellation result and stopped wheels and omits the
-endpoint gates. Compute P99, requested linear and angular rates, and wall
+The workflow runs cancellation separately in domain 39 before the standard
+round and uploads `mppi-cancellation`. Use `run_gazebo.py --cancel-only` with
+`--chassis-root` and `--logs` to reproduce it. Commands and diagnostics must
+cover the action until the cancel request. A stop command, canceled result and
+fresh stopped wheels are required. Truth, odometry and chassis coverage
+continue through braking. Endpoint gates do not apply to cancellation.
+Compute P99, requested linear and angular rates, and wall
 duration remain diagnostics in the physical recordings. The portable suites
 have their own numerical assertions. See [the recorded results](https://github.com/zz990099/swerve_mppi/actions)
 and [A/B implementation history](AB_IMPLEMENTATION.md).

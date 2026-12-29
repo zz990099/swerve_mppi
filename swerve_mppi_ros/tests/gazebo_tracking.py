@@ -82,10 +82,14 @@ def main():
     node.create_subscription(
         ChassisState, '/chassis_controller/state', chassis_state, qos_profile_sensor_data
     )
+
+    def wheel_odometry(message):
+        odom[0] = message
+        if recording is not None:
+            recording.wheel_odometry(message)
+
+    node.create_subscription(Odometry, '/odom', wheel_odometry, 10)
     if args.output:
-        node.create_subscription(
-            Odometry, '/odom', lambda m: recording.wheel_odometry(m) if recording else None, 10
-        )
         node.create_subscription(
             TwistStamped,
             '/cmd_vel',
@@ -104,7 +108,6 @@ def main():
                     compute_times.append(float(kv.value))
 
     node.create_subscription(DiagnosticArray, '/FollowPath/diagnostics', diagnostics, 10)
-    node.create_subscription(Odometry, '/odom', lambda m: odom.__setitem__(0, m), 10)
     if args.output:
         node.create_subscription(
             PathMessage,
@@ -131,7 +134,7 @@ def main():
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.02)
             if recording is not None and odom[0] is not None:
-                recording.observe(truth.history, odom[0])
+                recording.observe(truth.history)
             if predicate():
                 return
         if stage != 'ready':
@@ -283,7 +286,7 @@ def main():
                     args.seed,
                     odom[0].pose.pose,
                     base if args.path_frame == 'map' else truth.latest.pose.pose,
-                    stamp(truth.latest),
+                    max(stamp(truth.latest), stamp(odom[0])),
                 )
                 recording.metadata.update(
                     path_frame=args.path_frame,
@@ -298,6 +301,7 @@ def main():
                     else 'none',
                     odometry_source='raw wheel',
                 )
+                recording.wheel_odometry(odom[0])
                 recording._write_metadata()
                 if execution[0] is not None:
                     recording.execution(execution[0])
@@ -321,16 +325,24 @@ def main():
                     > 0.15,
                     20,
                 )
+                requested = node.get_clock().now().nanoseconds * 1e-9
+                if recording is not None:
+                    recording.metadata['cancel_requested_s'] = requested
                 canceled = handle.cancel_goal_async()
                 wait(canceled.done, 5)
-                assert canceled.result().goals_canceling, 'cancel not accepted'
+                if not canceled.result().goals_canceling:
+                    raise AssertionError('cancel not accepted')
                 wait(result.done, 10)
-                assert result.result().status == GoalStatus.STATUS_CANCELED
+                if result.result().status != GoalStatus.STATUS_CANCELED:
+                    raise AssertionError('FollowPath did not cancel')
                 wait(
                     lambda: execution[0] is not None
+                    and stamp(execution[0]) >= requested
                     and max(map(abs, execution[0].wheel_speeds)) < 0.05,
                     5,
                 )
+                if recording is not None:
+                    recording.metadata['cancel_success'] = True
                 print('PASS cancellation stops measured wheels', flush=True)
                 continue
             # Evaluate route order with independent truth, including loops and

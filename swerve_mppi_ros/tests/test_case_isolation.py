@@ -78,7 +78,8 @@ class TestCaseIsolation(unittest.TestCase):
             cases = ['straight', 'spin']
             results = [
                 {'scenario': name, 'status': 'passed', 'quality_failures': [],
-                 'tracking_passed': True, 'coverage': {'truth_samples': 10}}
+                 'tracking_passed': True, 'recording_version': 2,
+                 'coverage': {'truth_samples': 10}}
                 for name in cases
             ]
             data = {'cases': cases, 'passed': 2, 'tracking_passed': 2, 'results': results}
