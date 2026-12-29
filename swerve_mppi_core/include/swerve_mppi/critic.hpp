@@ -19,6 +19,7 @@ struct CriticContext
   std::vector<TrackingCost> * breakdown = nullptr;
   const Velocity * initial_intent = nullptr;
   bool alignment_only = false;
+  bool has_translated = false;  // Turn-first proposals are for initial departure only.
 };
 class Critic
 {

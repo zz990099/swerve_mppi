@@ -65,7 +65,7 @@ public:
   {
     if (empty()) {return;}
     PathView view(points_);
-    double hi = std::min(view.length(), progress_arc_ + .35);
+    double hi = std::min(view.length(), progress_arc_ + PathView::recovery_window);
     const double corner = view.next_corner(progress_arc_);
     if (corner < view.length() - 1e-5 && distance(pose, view.at(corner)) > .015) {
       hi = std::min(hi, std::max(progress_arc_, corner - 1e-4));

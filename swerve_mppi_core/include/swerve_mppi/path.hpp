@@ -20,6 +20,7 @@ struct PathMatch
 class PathView
 {
 public:
+  static constexpr double recovery_window = .35;
   static constexpr double stop_angle = 0.2617993878;
   explicit PathView(const std::vector<Pose> & points)
   : p_(points), arc_(points.size(), 0)

@@ -56,9 +56,10 @@ public:
       !c.input.speed_preview.plan->near_corner(c.input.speed_preview.start_arc + start.arc)) &&
       (checkpoint == path.length() || checkpoint - start.arc > c.config.approach_distance);
     const double jerk_scale = c.config.limits.linear_acceleration / c.config.model_dt;
-    const bool allow_turn_first = !c.input.departure && prefers_heading_alignment(
-                                                          initial_heading.strength, initial_match,
-                                                          checkpoint - start.arc, c.config);
+    const bool allow_turn_first =
+      !c.has_translated && !c.input.departure &&
+      prefers_heading_alignment(
+        initial_heading.strength, initial_match, checkpoint - start.arc, c.config);
     const double velocity_weight = allow_turn_first ? .05 : 1.;
     const auto initial_unit =
       use_jerk ? reference.unit(start.arc, c.input.state.pose.yaw) : Velocity{};
