@@ -43,7 +43,8 @@ stay in the existing corridor and respect mandatory corners. Terminal yaw
 correction takes priority over initiating another chord. All proposals still
 pass through the actuator model and hard critics.
 
-The default Nav2 goal tolerances are 0.05 m and 5 degrees. The ordered goal checker
+The example Nav2 configuration targets 0.05 m and 4 degrees, leaving one degree
+of yaw margin against the independent 5 degree acceptance limit. The ordered goal checker
 supplies these tolerances to MPPI for terminal braking. The goal checker still
 requires fresh, stopped chassis and wheel feedback and its configured settle time.
 

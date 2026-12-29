@@ -71,6 +71,13 @@ fixed seed 42. It independently launches 32 fresh Gazebo/Nav2 cases, including
 spiral, cloverleaf and body-rotation trajectories. See
 [TRAJECTORY_CASES.md](TRAJECTORY_CASES.md) for the full ordered list.
 Use `--cases` to select a subset and `--seed-base` to change the fixed seed.
+For a sensitivity check, select `check_seeds` in the manual workflow or put
+`[check-seeds]` in the PR body before opening or pushing. After the standard
+round, the same gates run on cloverleaf, slalom, rounded_rectangle and
+lateral_zigzag with seeds 7 and 113. Inspect the separate
+`mppi-seed-sensitivity` artifact for endpoint margin, wall time and presteering.
+The standard round is still one pass with seed 42.
+
 CI assigns domains 40–71 and a fresh Gazebo partition per case. With
 `--domain-base`, all cases across the requested rounds must fit in domains
 0–101. Omit the option to inherit the caller's domain. Each case records its
@@ -93,7 +100,9 @@ body frame; this makes perpendicular/reverse starts explicit. Body-yaw arrows
 show orientation independently of travel direction. `result.json` retains the
 reference, seed, status, errors and compute percentiles. The montage and
 `summary.json` count complete cases passing all gates separately from geometric
-tracking successes. Failed cases retain the reported reason and gate failures.
+tracking successes. The runner reads the saved summary back and requires the
+exact requested case list, complete coverage and both counts to pass.
+Failed cases retain the reported reason and gate failures.
 Missing, interrupted or malformed recordings appear as INCOMPLETE and keep
 any readable trajectory prefix. SIGINT and SIGTERM during a case trigger bounded
 cleanup of both sessions and stop the round before rendering. Re-render the
@@ -142,6 +151,20 @@ without a predecessor have blank chassis fields. The stopped fraction uses
 matched samples only and fails without any matches. Inspect
 `unmatched_chassis_samples` and `max_chassis_age_s` for coverage and lag.
 
+The recorder checks all four saved streams from the first motion command or
+measured wheel motion through settling. Pre-motion startup latency remains
+visible but is excluded from these checks. Each stream must provide at least
+two active samples. The 250 ms gap bound matches the configured state timeout.
+The 50 ms feedback age bound is one 20 Hz control period. See `coverage` in
+`result.json` for sample counts, gaps and maximum age. Re-rendering rechecks
+the saved coverage for new recordings.
+
+`diagnostics.csv` splits wall time into mutex wait (`lock_wait_ms`), input and
+TF preparation (`prepare_ms`), costmap snapshot (`costmap_ms`), controller
+evaluation (`optimize_ms`) and transition recovery or retiming (`retime_ms`).
+`to_report_ms` covers entry up to reporting, excluding publication and the
+remaining Nav2 loop. `compute_ms` retains the core timer including retiming.
+
 | Gate | Limit |
 | --- | --- |
 | Peak path error | 0.10 m |
@@ -150,6 +173,9 @@ matched samples only and fails without any matches. Inspect
 | Duplicate or non-increasing accepted command timestamps | 0 |
 | Chassis faults after motion starts | 0 |
 | Independent observations | At least 2 |
+| Motion commands | At least one nonzero request |
+| Truth, commands, diagnostics and execution | Maximum gap 0.25 s per stream |
+| Chassis and feedback age at each active truth observation | 0 to 0.05 s |
 
 Cancellation uses the cancellation result and stopped wheels and omits the
 endpoint gates. Compute P99, requested linear and angular rates, and wall

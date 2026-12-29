@@ -312,9 +312,11 @@ def main():
             result = handle.get_result_async()
             start = time.monotonic()
             if name == 'cancel':
+                cancel_origin = odom[0].pose.pose.position
                 wait(
                     lambda: math.hypot(
-                        odom[0].pose.pose.position.x - bx, odom[0].pose.pose.position.y - by
+                        odom[0].pose.pose.position.x - cancel_origin.x,
+                        odom[0].pose.pose.position.y - cancel_origin.y,
                     )
                     > 0.15,
                     20,
