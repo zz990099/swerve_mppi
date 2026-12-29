@@ -4,6 +4,7 @@
 """Run isolated physical acceptance with bounded process-group cleanup."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -101,6 +102,28 @@ def shm_usage():
         return None
 
 
+@contextmanager
+def deferred_interrupt():
+    # Never interrupt Popen before it returns its handle, or interrupt teardown.
+    received = None
+
+    def request_exit(signum, frame):
+        nonlocal received
+        received = received or signum
+
+    def check():
+        if received is not None:
+            raise SystemExit(128 + received)
+
+    previous = {sig: signal.signal(sig, request_exit) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield check
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        check()
+
+
 def run_case(
     chassis_root,
     logs,
@@ -157,67 +180,73 @@ def run_case(
     print(f'Case environment: {resources}', flush=True)
     simulation = probe = None
     descendants = set()
-    try:
-        with (
-            (logs / 'gazebo.log').open('w') as sim_log,
-            (logs / 'tracking.log').open('w') as tracking_log,
-        ):
-            simulation = subprocess.Popen(
-                [
-                    'ros2',
-                    'launch',
-                    'swerve_mppi_ros',
-                    'demo.launch.py',
-                    'headless:=true',
-                    'publish_ground_truth:=true',
-                    *launch_options,
-                ],
-                stdout=sim_log,
-                stderr=subprocess.STDOUT,
-                env=environment,
-                start_new_session=True,
-            )
-            probe = subprocess.Popen(
-                [
-                    sys.executable,
-                    '-u',
-                    str(probe_script or Path(__file__).with_name('gazebo_tracking.py')),
-                    '--chassis-root',
-                    str(chassis_root),
-                    '--scenario',
-                    scenario,
-                    *probe_options,
-                ],
-                stdout=tracking_log,
-                stderr=subprocess.STDOUT,
-                env=environment,
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + timeout_s
-            while probe.poll() is None:
-                track_children((simulation, probe), descendants)
-                if simulation.poll() is not None:
-                    raise RuntimeError(f'PROCESS_EXITED: launch={simulation.returncode}')
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f'Physical acceptance exceeded {timeout_s:g} seconds')
-                time.sleep(0.2)
-            if probe.returncode:
-                raise RuntimeError(f'Physical acceptance failed: {probe.returncode}')
-    finally:
-        roots = [root for root in (probe, simulation) if root is not None]
+    with deferred_interrupt() as check_exit:
         try:
-            stop_case(roots, descendants, logs)
+            with (
+                (logs / 'gazebo.log').open('w') as sim_log,
+                (logs / 'tracking.log').open('w') as tracking_log,
+            ):
+                simulation = subprocess.Popen(
+                    [
+                        'ros2',
+                        'launch',
+                        'swerve_mppi_ros',
+                        'demo.launch.py',
+                        'headless:=true',
+                        'publish_ground_truth:=true',
+                        *launch_options,
+                    ],
+                    stdout=sim_log,
+                    stderr=subprocess.STDOUT,
+                    env=environment,
+                    start_new_session=True,
+                )
+                check_exit()
+                probe = subprocess.Popen(
+                    [
+                        sys.executable,
+                        '-u',
+                        str(probe_script or Path(__file__).with_name('gazebo_tracking.py')),
+                        '--chassis-root',
+                        str(chassis_root),
+                        '--scenario',
+                        scenario,
+                        *probe_options,
+                    ],
+                    stdout=tracking_log,
+                    stderr=subprocess.STDOUT,
+                    env=environment,
+                    start_new_session=True,
+                )
+                deadline = time.monotonic() + timeout_s
+                while probe.poll() is None:
+                    check_exit()
+                    track_children((simulation, probe), descendants)
+                    if simulation.poll() is not None:
+                        raise RuntimeError(f'PROCESS_EXITED: launch={simulation.returncode}')
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f'Physical acceptance exceeded {timeout_s:g} seconds')
+                    time.sleep(0.2)
+                if probe.returncode:
+                    raise RuntimeError(f'Physical acceptance failed: {probe.returncode}')
+        except BaseException as error:
+            resources['runner_failure'] = f'{type(error).__name__}: {error}'
+            raise
         finally:
-            resources['shm_after'] = shm_usage()
-            (logs / 'resources.json').write_text(json.dumps(resources, indent=2) + '\n')
-        for name in ('tracking.log', 'gazebo.log'):
-            file = logs / name
-            if file.exists():
-                content = file.read_text()
-                if name == 'gazebo.log' and (probe is None or probe.returncode != 0):
-                    print(content, flush=True)
-                else:
-                    print(f'{name}:\n{content[-12000:]}', flush=True)
+            roots = [root for root in (probe, simulation) if root is not None]
+            try:
+                stop_case(roots, descendants, logs)
+            finally:
+                resources['shm_after'] = shm_usage()
+                (logs / 'resources.json').write_text(json.dumps(resources, indent=2) + '\n')
+            for name in ('tracking.log', 'gazebo.log'):
+                file = logs / name
+                if file.exists():
+                    content = file.read_text()
+                    if name == 'gazebo.log' and (probe is None or probe.returncode != 0):
+                        print(content, flush=True)
+                    else:
+                        print(f'{name}:\n{content[-12000:]}', flush=True)
 
 
 def main():

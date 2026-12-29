@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,37 @@ class TestCaseIsolation(unittest.TestCase):
                     self.assertFalse(report['remaining_pids'])
                     self.assertNotIn(None, report['exit_codes'].values())
             self.assertEqual(len(partitions), 2)
+
+    def test_termination_reaps_both_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launch = root / 'ros2'
+            launch.write_text('#!/bin/sh\necho ready\nexec sleep 15\n')
+            launch.chmod(0o755)
+            probe = root / 'probe.py'
+            probe.write_text(
+                'import os, signal, time\n'
+                'from pathlib import Path\n'
+                'while not Path("gazebo.log").stat().st_size: time.sleep(0.01)\n'
+                'os.kill(os.getppid(), signal.SIGTERM)\n'
+                'time.sleep(15)\n'
+            )
+            runner = (
+                'from pathlib import Path\n'
+                'from run_gazebo import run_case\n'
+                'run_case(Path("."), Path("."), "straight", probe_script="probe.py")\n'
+            )
+            result = subprocess.run(
+                [sys.executable, '-c', runner], cwd=root, timeout=10,
+                env=dict(os.environ, PATH=directory + ':' + os.environ['PATH'],
+                         PYTHONPATH=str(Path(__file__).resolve().parent)),
+            )
+            self.assertEqual(result.returncode, 128 + signal.SIGTERM)
+            report = json.loads((root / 'cleanup.json').read_text())
+            self.assertFalse(report['remaining_pids'])
+            self.assertEqual(len(report['exit_codes']), 2)
+            self.assertNotIn(None, report['exit_codes'].values())
+            self.assertTrue((root / 'resources.json').exists())
 
     def test_orphan_after_leader_exit(self):
         with tempfile.TemporaryDirectory() as directory:

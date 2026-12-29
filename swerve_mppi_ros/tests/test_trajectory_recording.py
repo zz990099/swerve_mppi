@@ -130,7 +130,8 @@ class RecordingTests(unittest.TestCase):
             for t, speed in [(2, 0.0), (3, 1.0), (4, 0.0)]:
                 state.wheel_speeds = [speed] * 4
                 obs = observation(0.1 * (t - 2), 0, 0, t)
-                record.observe([obs], obs, state)
+                record.observe([obs], obs)
+                state.header.stamp = NS(sec=t, nanosec=0)
                 record.execution(state)
                 if speed:
                     state.fault = 1
@@ -148,6 +149,36 @@ class RecordingTests(unittest.TestCase):
             with (Path(temporary) / 'commands.csv').open() as file:
                 commands = list(csv.DictReader(file))
             self.assertEqual(float(commands[0]['observer_stamp_s']), 2.01)
+
+    def test_backlog_uses_causal_chassis_stamps_and_flushes_tail(self):
+        with TemporaryDirectory() as temporary:
+            record = Recording(
+                temporary, 'straight', [(0, 0, 0), (1, 0, 0)], 42, pose(0, 0, 0), pose(0, 0, 0), 1
+            )
+
+            def send(t, speed):
+                source = NS(sec=t, nanosec=0)
+                record.execution(NS(
+                    header=NS(stamp=source), command_stamp=source, feedback_stamp=source,
+                    command_sequence=t, execution=0, fault=0, generator_valid=True,
+                    requested_velocity=NS(linear=NS(x=speed, y=0), angular=NS(z=0)),
+                    steering_angles=[0] * 4, wheel_speeds=[speed] * 4,
+                    target_steering=[0] * 4, target_wheel_speeds=[speed] * 4,
+                ))
+
+            send(2, 0)
+            send(4, 1)
+            truth = [observation(0, 0, 0, t) for t in range(1, 7)]
+            record.observe(truth, truth[-1])
+            send(5, 0)
+            record.close(False, 'interrupted', [])
+            with (Path(temporary) / 'trajectory.csv').open() as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual([r['chassis_stamp_s'] for r in rows],
+                             ['', '2.0', '2.0', '4.0', '5.0', '5.0'])
+            self.assertEqual(record.metadata['unmatched_chassis_samples'], 1)
+            self.assertEqual(record.metadata['max_chassis_age_s'], 1)
+            self.assertAlmostEqual(record.metadata['stopped_fraction'], 4 / 5)
 
     def test_request_slew_uses_publication_stamps(self):
         with TemporaryDirectory() as temporary:
@@ -211,8 +242,8 @@ class RecordingTests(unittest.TestCase):
             )
             history = [observation(10, 20, math.pi / 2, 1), observation(10, 20.5, math.pi / 2, 2)]
             odom = observation(0.5, 0, 0, 2)
-            record.observe(history, odom, None)
-            record.observe(history, odom, None)
+            record.observe(history, odom)
+            record.observe(history, odom)
             record.close(False, 'test interruption', [10, 20])
             with (Path(temporary) / 'trajectory.csv').open() as file:
                 rows = list(csv.DictReader(file))

@@ -91,8 +91,13 @@ Every case streams independent Gazebo observations and wheel odometry to
 startup transform expresses both observed tracks and the reference in the initial
 body frame; this makes perpendicular/reverse starts explicit. Body-yaw arrows
 show orientation independently of travel direction. `result.json` retains the
-reference, seed, status, errors and compute percentiles. Interrupted/failed cases
-retain partial data and remain marked FAIL in the montage. A round produces one
+reference, seed, status, errors and compute percentiles. The montage and
+`summary.json` count complete cases passing all gates separately from geometric
+tracking successes. Failed cases retain the reported reason and gate failures.
+Missing, interrupted or malformed recordings appear as INCOMPLETE and keep
+any readable trajectory prefix. SIGINT and SIGTERM during a case trigger bounded
+cleanup of both sessions and stop the round before rendering. Re-render the
+partial round offline to see all available observations. A round produces one
 `round_NN.png`, four eight-case detail pages and a `summary.json`; no simulated/reconstructed track is substituted
 for missing observations. Re-render without ROS using:
 
@@ -129,6 +134,13 @@ and the per-scenario observations and results under `realistic_100m/`.
 The recorded physical cases use `tracking_quality.py` for the final metrics.
 Nav2 must complete the goal and visit the ordered checkpoints. Actuator
 feedback, source times, predictions, and diagnostic values are retained.
+
+For each truth stamp the recorder selects the latest chassis header stamp at or
+before it. It buffers up to 512 chassis samples and waits for feedback until
+the stream catches up, 64 truth samples accumulate, or the case closes. Rows
+without a predecessor have blank chassis fields. The stopped fraction uses
+matched samples only and fails without any matches. Inspect
+`unmatched_chassis_samples` and `max_chassis_age_s` for coverage and lag.
 
 | Gate | Limit |
 | --- | --- |

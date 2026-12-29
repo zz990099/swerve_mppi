@@ -3,6 +3,8 @@
 
 """Stream real observations to CSV; retain partial recordings on a failed case."""
 
+from bisect import bisect_right
+from collections import deque
 import csv
 import json
 import math
@@ -115,6 +117,10 @@ class Recording:
         self.max_request_linear_rate = 0.0
         self.max_request_angular_rate = 0.0
         self.stopped = 0
+        self.chassis_history = []
+        self.pending = deque()
+        self.unmatched = 0
+        self.max_chassis_age = 0.0
         self.moving_started = None
         self.first_stamp = None
         self.tracking_samples = 0
@@ -296,7 +302,7 @@ class Recording:
         ):
             self.chassis_faults_after_motion += 1
         self.previous_fault = message.fault
-        self.execution_writer.writerow(
+        row = (
             [
                 stamp(message),
                 message.feedback_stamp.sec + message.feedback_stamp.nanosec * 1e-9,
@@ -311,6 +317,15 @@ class Recording:
             + list(message.target_steering)
             + list(message.target_wheel_speeds)
         )
+        self.execution_writer.writerow(row)
+        # Store scalar snapshots. Callback arrival order across topics is arbitrary.
+        velocity = message.requested_velocity
+        request = (velocity.linear.x, velocity.linear.y, velocity.angular.z)
+        peak = max(map(abs, message.wheel_speeds))
+        index = bisect_right(self.chassis_history, timestamp, key=lambda item: item[0])
+        self.chassis_history.insert(index, (timestamp, peak, request, row))
+        self._flush_observations()
+        del self.chassis_history[:-512]
 
     def prediction(self, message):
         for i, item in enumerate(message.poses):
@@ -320,7 +335,7 @@ class Recording:
     def _write_metadata(self):
         (self.directory / 'result.json').write_text(json.dumps(self.metadata, indent=2) + '\n')
 
-    def observe(self, history, odom, execution):
+    def observe(self, history, odom):
         for observation in history:
             timestamp = stamp(observation)
             if timestamp <= self.last_stamp:
@@ -333,67 +348,54 @@ class Recording:
             _, reference_yaw = reference_match(x, y, self.points)
             self.heading_errors.append(abs(math.remainder(a - reference_yaw, 2 * math.pi)))
             ox, oy, oa = local_pose(odom.pose.pose, self.odom_origin)
-            peak = max(map(abs, execution.wheel_speeds)) if execution is not None else None
+            self.pending.append([
+                timestamp, time.monotonic() - self.start, x, y, a, stamp(odom), ox, oy, oa, error
+            ])
+            self._flush_observations()
+
+    def _flush_observations(self, closing=False):
+        # Wait for the chassis stream to catch up. Bound buffering if it stops.
+        history = self.chassis_history
+        while self.pending:
+            timestamp = self.pending[0][0]
+            if not closing and len(self.pending) < 64 and (
+                not history or history[-1][0] < timestamp
+            ):
+                break
+            observation = self.pending.popleft()
+            index = bisect_right(history, timestamp, key=lambda item: item[0]) - 1
             if self.first_stamp is None:
                 self.first_stamp = timestamp
-            if peak is not None and peak >= 0.05 and self.moving_started is None:
+            if index < 0:
+                self.unmatched += 1
+                self.writer.writerow(observation + [None] * 26)
+                continue
+            source, peak, request, row = history[index]
+            self.max_chassis_age = max(self.max_chassis_age, timestamp - source)
+            if peak >= 0.05 and self.moving_started is None:
                 self.moving_started = timestamp
-            if self.moving_started is not None and peak is not None:
+            if self.moving_started is not None:
                 self.tracking_samples += 1
                 self.tracking_stopped += peak < 0.05
-            requested = execution.requested_velocity if execution is not None else None
-            self.stopped += peak is not None and peak < 0.05
-            extra = [None] * 22
-            if execution is not None:
-                command_time = execution.command_stamp.sec + execution.command_stamp.nanosec * 1e-9
-                request = (requested.linear.x, requested.linear.y, requested.angular.z)
-                if self.last_request is not None:
-                    previous_time, previous, fault = self.last_request
-                    dt = command_time - previous_time
-                    if dt > 1e-6 and not fault and not execution.fault:
-                        self.max_feedback_linear_rate = max(
-                            self.max_feedback_linear_rate,
-                            math.hypot(request[0] - previous[0], request[1] - previous[1]) / dt,
-                        )
-                        self.max_feedback_angular_rate = max(
-                            self.max_feedback_angular_rate, abs(request[2] - previous[2]) / dt
-                        )
-                self.last_request = (command_time, request, execution.fault)
-                extra = (
-                    [
-                        stamp(execution),
-                        execution.feedback_stamp.sec + execution.feedback_stamp.nanosec * 1e-9,
-                        command_time,
-                        execution.execution,
-                        execution.fault,
-                        int(execution.generator_valid),
-                    ]
-                    + list(execution.steering_angles)
-                    + list(execution.wheel_speeds)
-                    + list(execution.target_steering)
-                    + list(execution.target_wheel_speeds)
-                )
-            self.writer.writerow(
-                [
-                    timestamp,
-                    time.monotonic() - self.start,
-                    x,
-                    y,
-                    a,
-                    stamp(odom),
-                    ox,
-                    oy,
-                    oa,
-                    error,
-                    peak,
-                    requested.linear.x if requested else None,
-                    requested.linear.y if requested else None,
-                    requested.angular.z if requested else None,
-                ]
-                + extra
-            )
+            self.stopped += peak < 0.05
+            command_time, fault = row[2], row[5]
+            if self.last_request is not None:
+                previous_time, previous, previous_fault = self.last_request
+                dt = command_time - previous_time
+                if dt > 1e-6 and not previous_fault and not fault:
+                    self.max_feedback_linear_rate = max(
+                        self.max_feedback_linear_rate,
+                        math.hypot(request[0] - previous[0], request[1] - previous[1]) / dt,
+                    )
+                    self.max_feedback_angular_rate = max(
+                        self.max_feedback_angular_rate, abs(request[2] - previous[2]) / dt
+                    )
+            self.last_request = (command_time, request, fault)
+            # trajectory.csv omits the execution stream's command_sequence column.
+            self.writer.writerow(observation + [peak, *request, *row[:3], *row[4:]])
 
     def close(self, success, reason, compute_times):
+        self._flush_observations(closing=True)
         self.tf_file.close()
         self.wheel_odom_file.close()
         self.file.close()
@@ -406,6 +408,8 @@ class Recording:
             status='passed' if success else 'failed',
             reason=reason,
             samples=count,
+            unmatched_chassis_samples=self.unmatched,
+            max_chassis_age_s=self.max_chassis_age,
             wall_duration_s=time.monotonic() - self.start,
             nonincreasing_command_stamps=self.nonincreasing_command_stamps,
             restamped_stops=self.restamped_stops,
@@ -425,13 +429,14 @@ class Recording:
         self.metadata['tracking_stopped_fraction'] = (
             self.tracking_stopped / self.tracking_samples if self.tracking_samples else None
         )
+        matched = count - self.unmatched
         if count:
             gx, gy, ga = self.points[-1]
             x, y, a = self.last_pose
             self.metadata.update(
                 path_rms_m=math.sqrt(sum(v * v for v in self.errors) / count),
                 path_peak_m=max(self.errors),
-                stopped_fraction=self.stopped / count,
+                stopped_fraction=self.stopped / matched if matched else None,
                 final_position_error_m=math.hypot(x - gx, y - gy),
                 final_yaw_error_rad=abs(math.remainder(a - ga, 2 * math.pi)),
                 heading_rms_rad=math.sqrt(sum(v * v for v in self.heading_errors) / count),

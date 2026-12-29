@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 from run_gazebo import run_case
 from trajectory_scenarios import BENCHMARK_CASES
@@ -75,31 +76,35 @@ def main():
             )
             + '\n'
         )
+        for index, name in enumerate(args.cases):
+            domain = None
+            if args.domain_base is not None:
+                offset = (number - args.start_round) * len(args.cases)
+                domain = args.domain_base + offset + index
+            print(f'ROUND {number} SEED {seed} CASE {name}', flush=True)
+            try:
+                run_case(
+                    args.chassis_root.resolve(),
+                    directory / name,
+                    name,
+                    domain_id=domain,
+                    seed=seed,
+                    record=True,
+                    minimum_length=args.min_path_length,
+                    max_speed=args.max_speed,
+                    path_frame=args.path_frame,
+                )
+            except (RuntimeError, TimeoutError) as error:
+                failures.append((number, name, str(error)))
+                print(f'FAIL {number}/{name}: {error}', flush=True)
+        # Cancellation exits immediately after cleanup. Ordinary case failures
+        # still get a montage and retain the original benchmark failure.
         try:
-            for index, name in enumerate(args.cases):
-                domain = None
-                if args.domain_base is not None:
-                    offset = (number - args.start_round) * len(args.cases)
-                    domain = args.domain_base + offset + index
-                print(f'ROUND {number} SEED {seed} CASE {name}', flush=True)
-                try:
-                    run_case(
-                        args.chassis_root.resolve(),
-                        directory / name,
-                        name,
-                        domain_id=domain,
-                        seed=seed,
-                        record=True,
-                        minimum_length=args.min_path_length,
-                        max_speed=args.max_speed,
-                        path_frame=args.path_frame,
-                    )
-                except (RuntimeError, TimeoutError) as error:
-                    failures.append((number, name, str(error)))
-                    print(f'FAIL {number}/{name}: {error}', flush=True)
-        finally:
-            # A failed case must remain visible, not disappear from the round montage.
             print(f'PNG {plot_round(directory)}', flush=True)
+        except Exception as error:
+            if not failures:
+                raise
+            print(f'Plot failed: {error}', file=sys.stderr, flush=True)
     if failures:
         raise RuntimeError(f'Trajectory benchmark failures: {failures}')
 
