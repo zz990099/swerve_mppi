@@ -80,9 +80,10 @@ def main():
         if recording is not None:
             recording.execution(message)
 
-    # Buffer a short executor stall on both 100 Hz recorder inputs. The
-    # default five sensor samples can overflow before the executor catches up.
-    history_depth = 32
+    # Cover the recorder's 64 pending truth frames (1.28 s at 50 Hz)
+    # even when the executor stalls. Age limits still use source stamps.
+    history_depth = 128  # 100 Hz chassis and odometry
+    control_depth = 32  # 20 Hz commands, diagnostics and predictions
     state_qos = QoSProfile(depth=history_depth, reliability=ReliabilityPolicy.BEST_EFFORT)
     node.create_subscription(ChassisState, '/chassis_controller/state', chassis_state, state_qos)
 
@@ -99,7 +100,7 @@ def main():
             lambda m: recording.command(m, node.get_clock().now().nanoseconds * 1e-9)
             if recording is not None
             else None,
-            10,
+            control_depth,
         )
 
     def diagnostics(msg):
@@ -110,13 +111,15 @@ def main():
                 if kv.key == 'compute_ms':
                     compute_times.append(float(kv.value))
 
-    node.create_subscription(DiagnosticArray, '/FollowPath/diagnostics', diagnostics, 10)
+    node.create_subscription(
+        DiagnosticArray, '/FollowPath/diagnostics', diagnostics, control_depth
+    )
     if args.output:
         node.create_subscription(
             PathMessage,
             '/FollowPath/prediction',
             lambda m: recording.prediction(m) if recording is not None else None,
-            10,
+            control_depth,
         )
     if args.output and args.path_frame == 'map':
         node.create_subscription(
@@ -137,7 +140,9 @@ def main():
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.02)
             if recording is not None and odom[0] is not None:
-                recording.observe(truth.history)
+                latest = truth.latest
+                if latest is not None and stamp(latest) > recording.last_stamp:
+                    recording.observe(truth.history)
             if predicate():
                 return
         if stage != 'ready':
@@ -386,23 +391,24 @@ def main():
                     )
                 observation = truth.latest
                 stamp = (observation.header.stamp.sec, observation.header.stamp.nanosec)
-                if stamp != last_truth_stamp:
-                    last_truth_stamp = stamp
-                    p = observation.pose.pose.position
-                    errors = []
-                    for (ax, ay), (bx, by) in zip(waypoints, waypoints[1:]):
-                        dx, dy = bx - ax, by - ay
-                        t = max(
-                            0,
-                            min(
-                                1,
-                                ((p.x - ax) * dx + (p.y - ay) * dy)
-                                / max(1e-12, dx * dx + dy * dy),
-                            ),
-                        )
-                        errors.append(math.hypot(p.x - ax - t * dx, p.y - ay - t * dy))
-                    if errors:
-                        tracking_errors.append(min(errors))
+                if stamp == last_truth_stamp:
+                    return result.done()
+                last_truth_stamp = stamp
+                p = observation.pose.pose.position
+                errors = []
+                for (ax, ay), (bx, by) in zip(waypoints, waypoints[1:]):
+                    dx, dy = bx - ax, by - ay
+                    t = max(
+                        0,
+                        min(
+                            1,
+                            ((p.x - ax) * dx + (p.y - ay) * dy)
+                            / max(1e-12, dx * dx + dy * dy),
+                        ),
+                    )
+                    errors.append(math.hypot(p.x - ax - t * dx, p.y - ay - t * dy))
+                if errors:
+                    tracking_errors.append(min(errors))
                 for observed in truth.history:
                     observed_time = (
                         observed.header.stamp.sec + observed.header.stamp.nanosec * 1e-9

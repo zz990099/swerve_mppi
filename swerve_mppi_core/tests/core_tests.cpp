@@ -153,6 +153,22 @@ void check_curve_profile(const Config & c)
       check(std::abs(curve.speed(s) - expected) < .005, "stable steering rate on a circle");
     }
   }
+  // A 20 cm chord across these turns is straight. The wheels still
+  // have to reverse their steering direction every 10 cm.
+  std::vector<Pose> alternating{{0, 0, 0}};
+  for (int i = 0; i < 20; ++i) {
+    const double angle = i % 2 ? -.12 : .12;
+    const auto p = alternating.back();
+    alternating.push_back({p.x + .1 * std::cos(angle), p.y + .1 * std::sin(angle), 0});
+  }
+  ReferenceProfile plan(alternating, c);
+  State state;
+  ReferenceProfile preview(alternating, c, {&plan, 0, {}}, 0, .05, &state);
+  for (int i = 4; i <= 16; ++i) {
+    const double arc = i * .1;
+    check(plan.speed(arc) <= .101, "opposite turns retain the local steering cap");
+    check(preview.speed(arc) <= .101, "a measured preview respects alternating turns");
+  }
   ReferenceProfile corner({{0, 0, 0}, {.5, 0, 0}, {.5, .5, 0}}, c);
   check(corner.speed(.5) < 1e-8, "a mandatory corner still requires a stop");
   check(corner.unit(.49, 0).vx > .99, "the tracking tangent cannot cut a corner");
