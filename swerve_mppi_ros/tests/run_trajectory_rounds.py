@@ -25,6 +25,7 @@ def verify_round(directory, cases):
         or [item['scenario'] for item in results] != list(cases)
         or any(
             item['status'] != 'passed' or item['tracking_passed'] is not True
+            or item.get('recording_version') != 2
             or item['quality_failures'] != [] or not item.get('coverage')
             for item in results
         )

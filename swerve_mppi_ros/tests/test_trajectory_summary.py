@@ -5,12 +5,16 @@
 
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from recording_coverage import coverage
+import run_long_route
 from trajectory_summary import PLOT_COLUMNS
 from trajectory_summary import read_case
+from trajectory_summary import require_case
 
 
 class SummaryTests(unittest.TestCase):
@@ -20,7 +24,7 @@ class SummaryTests(unittest.TestCase):
         self.case = Path(temporary.name) / 'straight'
         self.case.mkdir()
         self.csv = self.case / 'trajectory.csv'
-        self.csv.write_text(','.join(PLOT_COLUMNS) + '\n1,0,0,0,0,0\n2,1,0,0,1,0\n')
+        self.csv.write_text(','.join(PLOT_COLUMNS) + '\n1,0.75,0,0,0,0\n2,1,0,0,1,0\n')
         self.result = self.case / 'result.json'
         self.data = {
             'scenario': 'straight',
@@ -54,6 +58,10 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(data['status'], 'failed')
             path.unlink()
 
+    def test_raw_geometry_overrides_saved_pass(self):
+        self.csv.write_text(self.csv.read_text().replace('2,1,0', '2,2,0'))
+        self.assertEqual(read_case(self.case)[0]['status'], 'incomplete')
+
     def test_partial_case_is_never_green(self):
         for content in ['{', '[]', '{"status":"running","scenario":"straight"}',
                         json.dumps(dict(self.data, path_peak_m=None))]:
@@ -80,12 +88,15 @@ class CoverageTests(unittest.TestCase):
         self.streams = {
             'commands': 'command_stamp_s,vx_m_s,vy_m_s,wz_rad_s\n1,0,0,1\n1.05,0,0,0\n',
             'diagnostics': 'stamp_s,compute_ms\n1,30\n1.05,22\n',
+            'wheel_odometry': 'stamp_s,x_m,y_m,yaw_rad\n1,0,0,0\n1.05,0,0,0\n',
             'execution': (
-                'chassis_stamp_s,wheel_rad_s_fl,wheel_rad_s_fr,wheel_rad_s_rl,wheel_rad_s_rr\n'
-                '1,1,1,1,1\n1.05,0,0,0,0\n'
+                'chassis_stamp_s,fault,wheel_rad_s_fl,wheel_rad_s_fr,'
+                'wheel_rad_s_rl,wheel_rad_s_rr\n'
+                '1,0,1,1,1,1\n1.05,0,0,0,0,0\n'
             ),
             'trajectory': (
-                'sim_time_s,chassis_stamp_s,feedback_stamp_s\n0.8,,\n1,1,0.95\n1.05,1.05,1.05\n'
+                'sim_time_s,chassis_stamp_s,feedback_stamp_s,odom_time_s\n'
+                '0.8,,,\n1,1,0.95,1\n1.05,1.05,1.05,1.05\n'
             ),
         }
         for name, content in self.streams.items():
@@ -109,3 +120,67 @@ class CoverageTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 coverage(self.case)
+
+    def test_cancel_allows_quiet_controller_but_requires_plant_and_stop(self):
+        for i in range(1, 5):
+            t = 1.05 + i * 0.15
+            for name, tail in [
+                ('execution', ',0,0,0,0,0'), ('wheel_odometry', ',0,0,0'),
+                ('trajectory', f',{t},{t},{t}'),
+            ]:
+                with (self.case / (name + '.csv')).open('a') as stream:
+                    stream.write(f'{t}{tail}\n')
+        self.assertEqual(coverage(self.case, 1.05)['truth_samples'], 6)
+        with self.assertRaises(ValueError):
+            coverage(self.case)
+        commands = self.case / 'commands.csv'
+        commands.write_text(commands.read_text().replace('1.05,0', '1.05,1'))
+        with self.assertRaisesRegex(ValueError, 'stop command'):
+            coverage(self.case, 1.05)
+        commands.write_text(self.streams['commands'])
+        (self.case / 'execution.csv').write_text(self.streams['execution'])
+        with self.assertRaises(ValueError):
+            coverage(self.case, 1.05)
+
+    def test_strict_case_requires_all_reports_and_raw_streams(self):
+        case = self.case / 'straight'
+        case.mkdir()
+        for path in self.case.glob('*.csv'):
+            path.rename(case / path.name)
+        (case / 'trajectory.csv').write_text(
+            'sim_time_s,chassis_stamp_s,feedback_stamp_s,odom_time_s,truth_x_m,truth_y_m,'
+            'truth_yaw_rad,odom_x_m,odom_y_m\n1,1,0.95,1,0,0,0,0,0\n'
+            '1.05,1.05,1.05,1.05,0.01,0,0,0,0\n'
+        )
+        data = {
+            'scenario': 'straight', 'recording_version': 2, 'status': 'passed',
+            'reference': [[0, 0, 0], [0.01, 0, 0]], 'samples': 2,
+            'quality_failures': [], 'goal_success': True, 'nav2_goal_success': True,
+            'ordered_checkpoints_total': 0, 'ordered_checkpoints_visited': 0,
+            'path_rms_m': 0, 'path_peak_m': 0, 'wall_duration_s': 1,
+            'final_position_error_m': 0, 'final_yaw_error_rad': 0, 'stopped_fraction': 0.5,
+            'chassis_faults_after_motion': 0, 'nonincreasing_command_stamps': 0,
+            'coverage': coverage(case),
+        }
+        for name, value in [
+            ('result', data), ('startup', {'stage': 'ready'}),
+            ('resources', {}), ('cleanup', {'remaining_pids': []}),
+        ]:
+            (case / (name + '.json')).write_text(json.dumps(value))
+        require_case(case)
+        for path in list(case.iterdir()):
+            content = path.read_bytes()
+            path.unlink()
+            with self.subTest(path=path.name), self.assertRaises(RuntimeError):
+                require_case(case)
+            path.write_bytes(content)
+
+    def test_long_route_checks_child_output(self):
+        argv = ['long', '--chassis-root', str(self.case), '--output', str(self.case / 'long')]
+        with (
+            patch.object(sys, 'argv', argv),
+            patch.dict('os.environ', GITHUB_SHA='test'),
+            patch('run_gazebo.run_case'),
+            self.assertRaisesRegex(RuntimeError, 'invalid recording'),
+        ):
+            run_long_route.main()

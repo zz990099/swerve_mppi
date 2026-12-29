@@ -125,6 +125,7 @@ class Recording:
         self.max_request_angular_rate = 0.0
         self.stopped = 0
         self.chassis_history = []
+        self.odom_history = []
         self.pending = deque()
         self.unmatched = 0
         self.max_chassis_age = 0.0
@@ -135,6 +136,7 @@ class Recording:
         self.execution_previous = None
         self.execution_seconds = [0.0] * 5
         self.metadata = {
+            'recording_version': 2,
             'scenario': name,
             'title': TITLES.get(name, name),
             'seed': seed,
@@ -252,6 +254,11 @@ class Recording:
         self.wheel_odom_writer.writerow(
             [stamp(message), pose.position.x, pose.position.y, heading(pose)]
         )
+        timestamp = stamp(message)
+        index = bisect_right(self.odom_history, timestamp, key=lambda item: item[0])
+        self.odom_history.insert(index, (timestamp, *local_pose(pose, self.odom_origin)))
+        self._flush_observations()
+        del self.odom_history[:-512]
 
     def diagnostic(self, message):
         for status in message.status:
@@ -344,7 +351,7 @@ class Recording:
         temporary.write_text(json.dumps(self.metadata, indent=2) + '\n')
         temporary.replace(self.directory / 'result.json')
 
-    def observe(self, history, odom):
+    def observe(self, history):
         for observation in history:
             timestamp = stamp(observation)
             if timestamp <= self.last_stamp:
@@ -356,22 +363,25 @@ class Recording:
             self.errors.append(error)
             _, reference_yaw = reference_match(x, y, self.points)
             self.heading_errors.append(abs(math.remainder(a - reference_yaw, 2 * math.pi)))
-            ox, oy, oa = local_pose(odom.pose.pose, self.odom_origin)
             self.pending.append([
-                timestamp, time.monotonic() - self.start, x, y, a, stamp(odom), ox, oy, oa, error
+                timestamp, time.monotonic() - self.start, x, y, a, error
             ])
             self._flush_observations()
 
     def _flush_observations(self, closing=False):
-        # Wait for the chassis stream to catch up. Bound buffering if it stops.
+        # Wait for both streams, bounding the backlog if either stops.
         history = self.chassis_history
+        odometry = self.odom_history
         while self.pending:
             timestamp = self.pending[0][0]
             if not closing and len(self.pending) < 64 and (
                 not history or history[-1][0] < timestamp
+                or not odometry or odometry[-1][0] < timestamp
             ):
                 break
             observation = self.pending.popleft()
+            wheel = bisect_right(odometry, timestamp, key=lambda item: item[0]) - 1
+            observation[5:5] = odometry[wheel] if wheel >= 0 else [None] * 4
             index = bisect_right(history, timestamp, key=lambda item: item[0]) - 1
             if self.first_stamp is None:
                 self.first_stamp = timestamp
@@ -471,7 +481,9 @@ class Recording:
         self.metadata['goal_success'] = success
         limits, failures, warnings = evaluate(self.metadata)
         try:
-            self.metadata['coverage'] = coverage(self.directory)
+            self.metadata['coverage'] = coverage(
+                self.directory, self.metadata.get('cancel_requested_s')
+            )
         except (OSError, ValueError, csv.Error) as error:
             failures.append(f'recording coverage: {error}')
         self.metadata.update(

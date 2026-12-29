@@ -130,7 +130,8 @@ class RecordingTests(unittest.TestCase):
             for t, speed in [(2, 0.0), (3, 1.0), (4, 0.0)]:
                 state.wheel_speeds = [speed] * 4
                 obs = observation(0.1 * (t - 2), 0, 0, t)
-                record.observe([obs], obs)
+                record.wheel_odometry(obs)
+                record.observe([obs])
                 state.header.stamp = NS(sec=t, nanosec=0)
                 record.execution(state)
                 if speed:
@@ -169,7 +170,7 @@ class RecordingTests(unittest.TestCase):
             send(2, 0)
             send(4, 1)
             truth = [observation(0, 0, 0, t) for t in range(1, 7)]
-            record.observe(truth, truth[-1])
+            record.observe(truth)
             send(5, 0)
             record.close(False, 'interrupted', [])
             with (Path(temporary) / 'trajectory.csv').open() as file:
@@ -222,6 +223,20 @@ class RecordingTests(unittest.TestCase):
                     [row['restamped_stop'] for row in csv.DictReader(file)], ['0', '1', '0', '0']
                 )
 
+    def test_odometry_uses_source_time_even_for_a_batched_truth_callback(self):
+        with TemporaryDirectory() as temporary:
+            record = Recording(
+                temporary, 'straight', [(0, 0, 0), (1, 0, 0)], 42, pose(0, 0, 0), pose(0, 0, 0), 1
+            )
+            for t in (1, 4, 2):
+                record.wheel_odometry(observation(t, 0, 0, t))
+            record.observe([observation(0, 0, 0, t) for t in (1, 3)])
+            record.close(False, 'partial', [])
+            with (Path(temporary) / 'trajectory.csv').open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([float(r['odom_time_s']) for r in rows], [1, 2])
+            self.assertEqual([float(r['odom_x_m']) for r in rows], [1, 2])
+
     def test_rotated_coordinate_frames(self):
         x, y, angle = local_pose(pose(10, 21, math.pi), pose(10, 20, math.pi / 2))
         self.assertAlmostEqual(x, 1)
@@ -242,8 +257,9 @@ class RecordingTests(unittest.TestCase):
             )
             history = [observation(10, 20, math.pi / 2, 1), observation(10, 20.5, math.pi / 2, 2)]
             odom = observation(0.5, 0, 0, 2)
-            record.observe(history, odom)
-            record.observe(history, odom)
+            record.wheel_odometry(odom)
+            record.observe(history)
+            record.observe(history)
             record.close(False, 'test interruption', [10, 20])
             with (Path(temporary) / 'trajectory.csv').open() as file:
                 rows = list(csv.DictReader(file))

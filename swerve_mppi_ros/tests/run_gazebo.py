@@ -253,9 +253,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--chassis-root', required=True)
     parser.add_argument('--logs', type=Path, required=True)
+    parser.add_argument('--cancel-only', action='store_true')
     args = parser.parse_args()
+    from trajectory_summary import require_case
+
     failures = []
-    for scenario in (
+    scenarios = (
         'straight',
         'crab',
         'reverse',
@@ -267,10 +270,15 @@ def main():
         'combined',
         's_curve',
         'cancel',
-    ):
+    )
+    for scenario in ('cancel',) if args.cancel_only else scenarios:
         print(f'Independent physical scenario: {scenario}', flush=True)
         try:
-            run_case(args.chassis_root, args.logs / scenario, scenario, seed=42, record=True)
+            run_case(
+                args.chassis_root, args.logs / scenario, scenario, seed=42, record=True,
+                path_frame='map' if args.cancel_only else 'odom',
+            )
+            require_case(args.logs / scenario)
         except (RuntimeError, TimeoutError) as error:
             failures.append(scenario)
             print(f'FAIL {scenario}: {error}', flush=True)

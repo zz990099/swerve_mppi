@@ -154,6 +154,7 @@ def main():
         flush=True,
     )
     from run_gazebo import run_case
+    from trajectory_summary import require_case
 
     run_case(
         a.chassis_root.resolve(),
@@ -167,6 +168,7 @@ def main():
         timeout_s=1200.0,
         probe_script=Path(__file__).resolve(),
     )
+    require_case(a.output / NAME)
 
 
 if __name__ == '__main__':
