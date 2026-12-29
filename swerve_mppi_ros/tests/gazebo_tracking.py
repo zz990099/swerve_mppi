@@ -131,7 +131,7 @@ def main():
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=0.02)
             if recording is not None and odom[0] is not None:
-                recording.observe(truth.history, odom[0], execution[0])
+                recording.observe(truth.history, odom[0])
             if predicate():
                 return
         if stage != 'ready':
@@ -299,6 +299,8 @@ def main():
                     odometry_source='raw wheel',
                 )
                 recording._write_metadata()
+                if execution[0] is not None:
+                    recording.execution(execution[0])
             goal = FollowPath.Goal()
             goal.path = message
             goal.controller_id = 'FollowPath'
@@ -348,8 +350,6 @@ def main():
                     ordered_checkpoints_total=len(checkpoints), ordered_checkpoints_visited=0
                 )
             tracking_errors = []
-            stopped_samples = 0
-            total_samples = 0
             last_truth_stamp = None
             last_report = start
 
@@ -357,8 +357,6 @@ def main():
                 nonlocal \
                     visited, \
                     checkpoint_stamp, \
-                    stopped_samples, \
-                    total_samples, \
                     last_truth_stamp, \
                     last_report
                 if time.monotonic() - last_report > 5:
@@ -388,9 +386,6 @@ def main():
                         errors.append(math.hypot(p.x - ax - t * dx, p.y - ay - t * dy))
                     if errors:
                         tracking_errors.append(min(errors))
-                    if execution[0] is not None:
-                        total_samples += 1
-                        stopped_samples += max(map(abs, execution[0].wheel_speeds)) < 0.05
                 for observed in truth.history:
                     observed_time = (
                         observed.header.stamp.sec + observed.header.stamp.nanosec * 1e-9
@@ -433,11 +428,9 @@ def main():
             path_rms = math.sqrt(
                 sum(e * e for e in tracking_errors) / max(1, len(tracking_errors))
             )
-            stopped_fraction = stopped_samples / max(1, total_samples)
             print(
                 f'{name}: path_rms_m={path_rms:.4f} '
                 f'path_peak_m={max(tracking_errors, default=0):.4f} '
-                f'stopped_fraction={stopped_fraction:.3f} '
                 f'wall_s={time.monotonic() - start:.2f} '
                 f'truth_position_error_m={error:.4f} truth_yaw_error_rad={angle:.4f}',
                 flush=True,
@@ -470,6 +463,7 @@ def main():
         node.destroy_node()
         rclpy.shutdown()
     if recording is not None:
+        print('stopped_fraction=', recording.metadata.get('stopped_fraction'), sep='', flush=True)
         print('Execution seconds:', recording.metadata['execution_duration_s'], flush=True)
         if recording.metadata['status'] != 'passed':
             raise AssertionError(recording.metadata['quality_failures'])

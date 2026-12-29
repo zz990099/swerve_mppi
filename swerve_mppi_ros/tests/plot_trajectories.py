@@ -4,7 +4,6 @@
 """Render recorded observations, never simulated or reconstructed trajectories."""
 
 import argparse
-import csv
 import json
 import math
 from pathlib import Path
@@ -15,9 +14,9 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import Normalize
 from matplotlib.lines import Line2D
 import matplotlib.pyplot as plt
-from tracking_quality import TRACKING_LIMITS
 from trajectory_scenarios import TITLES
 from trajectory_speed import observed_speeds
+from trajectory_summary import read_case
 
 matplotlib.use('Agg')
 
@@ -42,22 +41,18 @@ def plot_round(directory, output=None, case_names=None):
     speed_norm = Normalize(0, 1.1)
     for ax, name in zip(axes.flat, names):
         case = directory / name
-        metadata_path = case / 'result.json'
-        if not metadata_path.exists():
+        data, samples = read_case(case)
+        if data['status'] == 'incomplete':
             ax.set_title(TITLES.get(name, name), loc='left', weight='bold')
+            if samples:
+                ax.plot([p['truth_x_m'] for p in samples], [p['truth_y_m'] for p in samples])
+                ax.set_aspect('equal', adjustable='datalim')
             ax.text(
-                0.5,
-                0.5,
-                'FAILED / no recording',
-                ha='center',
-                transform=ax.transAxes,
-                color='#c03221',
+                0.5, 0.5, f'INCOMPLETE / {len(samples)} observations',
+                ha='center', transform=ax.transAxes, color='#c03221',
             )
-            summaries.append({'scenario': name, 'status': 'failed', 'reason': 'no recording'})
+            summaries.append({k: v for k, v in data.items() if k != 'reference'})
             continue
-        data = json.loads(metadata_path.read_text())
-        with (case / 'trajectory.csv').open() as file:
-            samples = list(csv.DictReader(file))
         points = data['reference']
         rx, ry = [p[0] for p in points], [p[1] for p in points]
         ax.plot(rx, ry, '--', color='#2563b9', linewidth=2, zorder=2)
@@ -133,12 +128,7 @@ def plot_round(directory, output=None, case_names=None):
         )
         ax.set_aspect('equal', adjustable='box')
         ax.grid(alpha=0.18)
-        passed = (
-            data['goal_success']
-            and data.get('nav2_goal_success', True)
-            and all(data.get(k, float('inf')) <= bound for k, bound in TRACKING_LIMITS.items())
-        )
-        data['tracking_passed'] = bool(passed)
+        passed = data['status'] == 'passed'
         number = manifest['cases'].index(name) + 1
         ax.set_title(
             f'{number:02d}. {TITLES.get(name, name)}', loc='left', weight='bold', fontsize=10
@@ -146,7 +136,7 @@ def plot_round(directory, output=None, case_names=None):
         ax.text(
             0.98,
             0.98,
-            'TRACK OK' if passed else 'FAIL',
+            'PASS' if passed else 'FAIL',
             transform=ax.transAxes,
             ha='right',
             va='top',
@@ -176,12 +166,13 @@ def plot_round(directory, output=None, case_names=None):
         summaries.append({k: v for k, v in data.items() if k != 'reference'})
     for ax in list(axes.flat)[len(names):]:
         ax.set_visible(False)
-    passed = sum(item.get('tracking_passed', False) for item in summaries)
+    passed = sum(item['status'] == 'passed' for item in summaries)
+    tracking = sum(item['tracking_passed'] for item in summaries)
     fig.suptitle(
         f'MPPI / Gazebo physical trajectories — Round {manifest["round"]:02d}\n'
         f'Path: {manifest.get("path_frame", "odom")} / control: odom | '
         f'Speed limit {manifest.get("max_speed_m_s") or 0.8:g} m/s | Seed {manifest["seed"]}  |  '
-        f'{passed}/{len(names)} tracking checks passed  |  '
+        f'{passed}/{len(names)} passed  |  {tracking}/{len(names)} tracking  |  '
         f'ROS 2 Jazzy + Gazebo Harmonic  |  commit {manifest["commit"][:8]}',
         fontsize=17,
         weight='bold',
@@ -225,8 +216,8 @@ def plot_round(directory, output=None, case_names=None):
         'Fresh simulation per case; axes aligned with initial body; arrows show body yaw. '
         'Failed cases retain partial recordings. '
         'Ideal truth localization when map paths are enabled.\n'
-        'TRACK OK: completed + path peak <= 10 cm, endpoint <= 5 cm, final yaw <= 5 deg. '
-        'Other engineering checks remain in JSON. '
+        'PASS includes ordered completion, tracking and all engineering gates. '
+        'Incomplete cases do not pass. '
         'See result.json for every limit and failure.',
         ha='center',
         fontsize=9,
@@ -240,7 +231,10 @@ def plot_round(directory, output=None, case_names=None):
     plt.close(fig)
     if case_names is None:
         (directory / 'summary.json').write_text(
-            json.dumps(dict(**manifest, results=summaries), indent=2) + '\n'
+            json.dumps(
+                dict(manifest, passed=passed, tracking_passed=tracking, results=summaries),
+                indent=2,
+            ) + '\n'
         )
         # Retain the single full-round montage and provide readable detail pages.
         if len(names) > 12:
