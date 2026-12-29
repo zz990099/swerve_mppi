@@ -30,26 +30,45 @@ void check(bool c, const char * m)
 int main()
 {
   try {
-    swerve_mppi_ros::FeedbackBuffer buffer;
+    std::int64_t clock_ns = 10;
+    swerve_mppi_ros::FeedbackBuffer buffer([&]() {return clock_ns;});
     ChassisFeedback sample;
     sample.feedback_valid = true;
-    buffer.update(sample, 10, 9, 10, 2);
+    buffer.update(sample, 10, 9, 2);
     const auto snapshot = buffer.read();
-    buffer.update(sample, 13, 12, 10, 2);
+    buffer.update(sample, 13, 12, 2);
     check(buffer.read().state_stamp == 10, "future state keeps the last healthy sample");
-    buffer.update(sample, 11, 10, 11, 2);
+    clock_ns = 11;
+    buffer.update(sample, 11, 10, 2);
     check(snapshot.state_stamp == 10, "in-flight sample remains immutable");
     sample.fault = true;
-    buffer.update(sample, 12, 11, 12, 2);
+    clock_ns = 12;
+    buffer.update(sample, 12, 11, 2);
     sample.fault = false;
-    buffer.update(sample, 13, 12, 13, 2);
+    clock_ns = 13;
+    buffer.update(sample, 13, 12, 2);
     check(
       buffer.read().invalidations != snapshot.invalidations,
       "a recovered fault still invalidates the in-flight batch");
-    buffer.update(sample, 1, 1, 1, 2);
+    clock_ns = 1;
+    buffer.update(sample, 1, 1, 2);
     check(
       buffer.read().state_stamp == 1 && buffer.read().epoch == 1,
       "clock rewind starts a fresh stream");
+    clock_ns = 1000;
+    buffer.update(sample, 1000, 1000, 2);
+    clock_ns = 1005;
+    const auto cycle = buffer.read();
+    clock_ns = 1003;
+    buffer.update(sample, 1003, 1003, 2);
+    clock_ns = 1006;
+    const auto next = buffer.read();
+    check(
+      next.epoch == cycle.epoch + 1 && next.invalidations != cycle.invalidations &&
+      next.state_stamp == 1003,
+      "a rewind between control and feedback must reset the optimizer epoch");
+    clock_ns = 1004;
+    check(!buffer.read().measured, "control cannot reuse feedback after a clock rewind");
     buffer.invalidate();
     check(!buffer.read().measured, "invalid samples must not be retained");
 

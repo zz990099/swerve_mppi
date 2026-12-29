@@ -318,7 +318,8 @@ void Nav2Controller::configure(
   r.prediction = r.node()->create_publisher<nav_msgs::msg::Path>(r.name + "/prediction", 1);
   r.diagnostics =
     r.node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(r.name + "/diagnostics", 1);
-  r.samples = std::make_shared<FeedbackBuffer>();
+  const auto clock = r.node()->get_clock();
+  r.samples = std::make_shared<FeedbackBuffer>([clock]() {return clock->now().nanoseconds();});
   const auto samples = r.samples;
   const auto frame = r.body_frame;
   const auto config = r.config;
@@ -332,8 +333,7 @@ void Nav2Controller::configure(
       try {
         const auto sample = feedback(msg, config);
         samples->update(
-          sample, stamp_ns(msg.header.stamp), stamp_ns(msg.feedback_stamp),
-          node->now().nanoseconds(), tolerance);
+          sample, stamp_ns(msg.header.stamp), stamp_ns(msg.feedback_stamp), tolerance);
       } catch (const std::invalid_argument & e) {
         samples->invalidate();
         RCLCPP_WARN(node->get_logger(), "Rejected chassis snapshot: %s", e.what());
@@ -429,7 +429,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
       r.feedback_epoch = snapshot.epoch;
     }
     const auto & measured = snapshot.measured;
-    const auto control_stamp = r.node()->now();
+    const rclcpp::Time control_stamp(snapshot.clock_stamp, RCL_ROS_TIME);
     const double now = control_stamp.seconds();
     const double dt = r.last_time > 0 ? now - r.last_time : 1 / r.frequency;
     r.last_time = now;
@@ -599,7 +599,8 @@ bool Nav2Controller::cancel()
   std::lock_guard<std::mutex> lock(r.mutex);
   if (!r.active || !r.controller || r.path.empty()) {return true;}
   const auto now = Steady::now();
-  const auto stamp = r.node()->now().nanoseconds();
+  const auto snapshot = r.samples->read();
+  const auto stamp = snapshot.clock_stamp;
   const bool initial = !r.cancel_started;
   if (initial) {
     // Jazzy continues calling computeVelocityCommands while cancellation
@@ -607,7 +608,6 @@ bool Nav2Controller::cancel()
     r.cancel_started = now;
     r.cancel_stamp = stamp;
   }
-  const auto snapshot = r.samples->read();
   const auto & measured = snapshot.measured;
   const auto feedback_stamp = snapshot.feedback_stamp;
   const auto receipt = snapshot.receipt;

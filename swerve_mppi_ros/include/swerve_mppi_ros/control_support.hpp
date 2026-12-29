@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -65,16 +66,21 @@ struct ChassisFeedback
 class FeedbackBuffer
 {
 public:
+  explicit FeedbackBuffer(const std::function<std::int64_t()> & clock)
+  : clock_(clock)
+  {
+  }
   struct Snapshot
   {
     std::optional<ChassisFeedback> measured;
-    std::int64_t state_stamp = 0, feedback_stamp = 0;
+    std::int64_t state_stamp = 0, feedback_stamp = 0, clock_stamp = 0;
     std::chrono::steady_clock::time_point receipt{};
     std::uint64_t invalidations = 0, epoch = 0;
   };
-  Snapshot read() const
+  Snapshot read()
   {
     std::lock_guard<std::mutex> lock(mutex_);
+    observe_clock();
     return current_;
   }
   void invalidate()
@@ -85,15 +91,10 @@ public:
   }
   void update(
     const ChassisFeedback & sample, std::int64_t stamp, std::int64_t feedback_stamp,
-    std::int64_t now, std::int64_t tolerance)
+    std::int64_t tolerance)
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (now < last_clock_) {
-      ++current_.epoch;
-      current_.measured.reset();
-      ++current_.invalidations;
-    }
-    last_clock_ = now;
+    const auto now = observe_clock();
     if (stamp - now > tolerance || feedback_stamp - now > tolerance) {
       if (sample.fault) {
         current_.measured.reset();
@@ -110,9 +111,22 @@ public:
   }
 
 private:
-  mutable std::mutex mutex_;
+  // Sample under the same lock on the control and callback paths. A
+  // delayed lock acquisition must not look like a backwards clock jump.
+  std::int64_t observe_clock()
+  {
+    const auto now = clock_();
+    if (now < current_.clock_stamp) {
+      ++current_.epoch;
+      current_.measured.reset();
+      ++current_.invalidations;
+    }
+    current_.clock_stamp = now;
+    return now;
+  }
+  std::function<std::int64_t()> clock_;
+  std::mutex mutex_;
   Snapshot current_;
-  std::int64_t last_clock_ = 0;
 };
 
 inline std::optional<LongitudinalRequestSample> longitudinal_request_sample(
