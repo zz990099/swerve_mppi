@@ -118,9 +118,11 @@ std::vector<Velocity> Controller::seed(
   const auto initial_heading = geometric_heading ? reference.heading(progress,
       input.reaches_goal()) :
     ReferenceProfile::HeadingPreference{};
-  const bool turn_first = prefers_heading_alignment(
-    initial_heading.strength, match_geometric_heading(s.pose.yaw, initial_heading.yaw, config_),
-    path.next_corner(progress) - progress, config_);
+  const bool turn_first =
+    !has_translated_ &&
+    prefers_heading_alignment(
+      initial_heading.strength, match_geometric_heading(s.pose.yaw, initial_heading.yaw, config_),
+      path.next_corner(progress) - progress, config_);
   std::vector<Velocity> out;
   out.reserve(config_.horizon);
   bool initial_intent = true;
@@ -211,14 +213,18 @@ Result Controller::compute(const Input & source)
   {
     return compute_tracking(source);
   }
-  if (terminal_hold_requested(config_, source)) {
+  // A steering mismatch during final yaw correction is not a new path
+  // branch. Starting a chord here would repeatedly interrupt the turn.
+  if (
+    terminal_hold_requested(config_, source) ||
+    std::abs(terminal_yaw_request(config_, source, source.state.pose.yaw)) > 1e-9)
+  {
     branch_.reset();
     return compute_tracking(source);
   }
   Input input = source;
   if (std::hypot(source.state.velocity.vx, source.state.velocity.vy) > .04) {
     tracking_start_ = false;
-    has_translated_ = true;
   }
   bool stopped = true;
   for (double v : source.state.wheel_speeds) {
@@ -258,11 +264,19 @@ Result Controller::compute(const Input & source)
       }
       double boundary = reference.next_branch(match.arc);
       if (current_branch && (boundary < 0 || boundary > .10)) {boundary = 0;}
+      // On tight curves the wheels can already be stopped a horizon before
+      // the wrap. Allow an earlier chord only within the ordered recovery
+      // window and subject to the same corridor and mandatory-corner checks.
+      const double preview = speed * config_.model_dt * config_.horizon;
+      const bool early =
+        has_translated_ && boundary >= .10 && boundary <= preview &&
+        preview <= PathView::recovery_window && boundary + .08 <= PathView::recovery_window;
       if (
-        boundary >= 0 && boundary < .10 && match.error < 2 * config_.path_corridor && speed > .01)
+        boundary >= 0 && (boundary < .10 || early) && match.error < 2 * config_.path_corridor &&
+        speed > .01)
       {
-        const double departure =
-          std::min(path.length(), match.arc + boundary + std::max(.08, boundary + .04));
+        const double reach = early ? .08 : std::max(.08, boundary + .04);
+        const double departure = std::min(path.length(), match.arc + boundary + reach);
         Pose exit = path.at(departure);
         const double dx = exit.x - source.state.pose.x, dy = exit.y - source.state.pose.y;
         const double length = std::hypot(dx, dy);
@@ -433,18 +447,21 @@ Result Controller::compute_tracking(const Input & input)
     const auto initial_heading = reference->heading(reference_arc, input.reaches_goal());
     const auto initial_match =
       match_geometric_heading(input.state.pose.yaw, initial_heading.yaw, config_);
-    // Use the section profile to see a hard corner even after the local path
-    // has been cropped to its outgoing leg. Hold steering intent on departure.
-    const auto * section = input.speed_preview.plan;
-    const bool near_passed_corner =
-      section ? section->just_passed_corner(input.speed_preview.start_arc + reference_arc) :
-      reference->just_passed_corner(reference_arc);
+    // Once moving, keep the geometric yaw proposal and its soft cost,
+    // but do not restart turn-first at every stop on an outgoing leg.
     const bool offer_heading_alignment =
-      !(has_translated_ && near_passed_corner) && !input.alignment && !input.departure &&
-      !terminal_hold &&
+      !has_translated_ && !input.alignment && !input.departure && !terminal_hold &&
       prefers_heading_alignment(
         initial_heading.strength, initial_match, path.next_corner(reference_arc) - reference_arc,
         config_);
+    // Small translations can occur during initial body alignment. Latch
+    // normal tracking only once that proposal is no longer needed.
+    if (
+      !offer_heading_alignment && !input.alignment && !input.departure &&
+      std::hypot(input.state.velocity.vx, input.state.velocity.vy) > .04)
+    {
+      has_translated_ = true;
+    }
     if (input.departure || terminal_hold || offer_heading_alignment) {reorientation_.reset();}
     if (reorientation_) {
       const auto target = swerve_chassis_core::inverse(
@@ -518,6 +535,7 @@ Result Controller::compute_tracking(const Input & input)
       input.alignment ?
       &*input.alignment :
       (input.departure ? &*input.departure : (reorientation_ ? &*reorientation_ : nullptr));
+    context.has_translated = has_translated_;
     context.alignment_only = input.alignment.has_value();
     for (auto & critic : critics_) {
       try {
@@ -796,6 +814,7 @@ bool Controller::retime(const Input & input, double dt, Result & result)
       timed.alignment ?
       &*timed.alignment :
       (timed.departure ? &*timed.departure : (reorientation_ ? &*reorientation_ : nullptr));
+    context.has_translated = has_translated_;
     context.alignment_only = timed.alignment.has_value();
     std::vector<TrackingCost> breakdown;
     context.breakdown = &breakdown;
