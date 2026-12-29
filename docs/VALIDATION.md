@@ -186,7 +186,11 @@ round and uploads `mppi-cancellation`. Use `run_gazebo.py --cancel-only` with
 `--chassis-root` and `--logs` to reproduce it. Commands and diagnostics must
 cover the action until the cancel request. A stop command, canceled result and
 fresh stopped wheels are required. Truth, odometry and chassis coverage
-continue through braking. Endpoint gates do not apply to cancellation.
+continue through braking. During cancellation the Jazzy controller returns
+zero commands each cycle until a newer, healthy wheel sample confirms
+standstill. After three wall seconds without confirmation it reports a
+controller error. The chassis command watchdog remains enabled.
+Endpoint gates do not apply to cancellation.
 Compute P99, requested linear and angular rates, and wall
 duration remain diagnostics in the physical recordings. The portable suites
 have their own numerical assertions. See [the recorded results](https://github.com/zz990099/swerve_mppi/actions)

@@ -69,6 +69,8 @@ struct Nav2Controller::Runtime
   std::optional<LongitudinalRequestSample> previous_longitudinal_request;
   double local_path_length = 3.0;
   double last_return_time = 0;
+  std::optional<Steady::time_point> cancel_started;
+  std::int64_t cancel_stamp = 0;
   double last_time = 0, frequency = 20, timeout = 0.25, transform_tolerance = 0.1;
   std::int64_t state_stamp = 0, feedback_stamp = 0, state_future_tolerance = 0;
   Steady::time_point state_wall{};
@@ -198,6 +200,7 @@ struct Nav2Controller::Runtime
   }
   void stop()
   {
+    cancel_started.reset();
     if (controller) {controller->reset();}
     published_request.reset();
     previous_reference_speed.reset();
@@ -393,6 +396,7 @@ void Nav2Controller::setPlan(const nav_msgs::msg::Path & message)
 {
   auto & r = *runtime_;
   std::lock_guard<std::mutex> lock(r.mutex);
+  r.cancel_started.reset();
   if (r.controller) {r.controller->reset();}
   r.previous_reference_speed.reset();
   r.previous_longitudinal_request.reset();
@@ -426,6 +430,13 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
   auto ordered = dynamic_cast<OrderedGoalChecker *>(goal_checker);
   try {
     if (!r.active || !r.controller) {throw nav2_core::ControllerException("MPPI is inactive");}
+    if (r.cancel_started) {
+      if (ordered) {ordered->setReady(false);}
+      geometry_msgs::msg::TwistStamped stop;
+      stop.header.stamp = r.node()->now();
+      stop.header.frame_id = r.body_frame;
+      return stop;
+    }
     if (r.path.empty()) {throw nav2_core::InvalidPath("no path");}
     const auto control_stamp = r.node()->now();
     const double now = control_stamp.seconds();
@@ -587,7 +598,35 @@ void Nav2Controller::setSpeedLimit(const double & limit, const bool & percentage
 }
 bool Nav2Controller::cancel()
 {
-  reset();
+  auto & r = *runtime_;
+  std::lock_guard<std::mutex> lock(r.mutex);
+  if (!r.active || !r.controller || r.path.empty()) {return true;}
+  const auto now = Steady::now();
+  const auto stamp = r.node()->now().nanoseconds();
+  if (!r.cancel_started) {
+    // Jazzy continues calling computeVelocityCommands while cancellation
+    // is pending. Refresh zero requests until measured braking finishes.
+    r.cancel_started = now;
+    r.cancel_stamp = stamp;
+    return false;
+  }
+  const auto & measured = r.measured;
+  const auto feedback_stamp = r.feedback_stamp;
+  const auto receipt = r.state_wall;
+  const auto age = stamp - feedback_stamp;
+  bool stopped = measured && measured->feedback_valid && !measured->fault &&
+    feedback_stamp > r.cancel_stamp && age >= -r.state_future_tolerance &&
+    age * 1e-9 <= r.timeout && std::chrono::duration<double>(now - receipt).count() <= r.timeout;
+  if (stopped) {
+    for (double speed : measured->state.wheel_speeds) {
+      stopped &= std::abs(speed) < r.config.limits.stopped_speed;
+    }
+  }
+  if (!stopped && now - *r.cancel_started < std::chrono::seconds(3)) {return false;}
+  r.stop();
+  r.path = PathHandler{};
+  r.speed_reference.reset();
+  if (!stopped) {throw nav2_core::ControllerException("cancellation braking timed out");}
   return true;
 }
 void Nav2Controller::reset()

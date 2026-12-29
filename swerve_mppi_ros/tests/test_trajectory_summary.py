@@ -4,8 +4,8 @@
 """Round verdicts are independent of rendering and ROS."""
 
 import json
-import sys
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
