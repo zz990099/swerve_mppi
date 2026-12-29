@@ -3,8 +3,11 @@
 
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 
@@ -55,6 +58,61 @@ struct ChassisFeedback
   bool fault = false, feedback_valid = false;
   double feedback_stamp = 0;
   std::optional<double> accepted_command_stamp;
+};
+
+// A control cycle owns a copy. New samples and faults can arrive during
+// prediction without touching the controller's plan or optimization state.
+class FeedbackBuffer
+{
+public:
+  struct Snapshot
+  {
+    std::optional<ChassisFeedback> measured;
+    std::int64_t state_stamp = 0, feedback_stamp = 0;
+    std::chrono::steady_clock::time_point receipt{};
+    std::uint64_t invalidations = 0, epoch = 0;
+  };
+  Snapshot read() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return current_;
+  }
+  void invalidate()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    current_.measured.reset();
+    ++current_.invalidations;
+  }
+  void update(
+    const ChassisFeedback & sample, std::int64_t stamp, std::int64_t feedback_stamp,
+    std::int64_t now, std::int64_t tolerance)
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (now < last_clock_) {
+      ++current_.epoch;
+      current_.measured.reset();
+      ++current_.invalidations;
+    }
+    last_clock_ = now;
+    if (stamp - now > tolerance || feedback_stamp - now > tolerance) {
+      if (sample.fault) {
+        current_.measured.reset();
+        ++current_.invalidations;
+      }
+      return;
+    }
+    if (current_.measured && stamp <= current_.state_stamp) {return;}
+    if (sample.fault || !sample.feedback_valid) {++current_.invalidations;}
+    current_.measured = sample;
+    current_.state_stamp = stamp;
+    current_.feedback_stamp = feedback_stamp;
+    current_.receipt = std::chrono::steady_clock::now();
+  }
+
+private:
+  mutable std::mutex mutex_;
+  Snapshot current_;
+  std::int64_t last_clock_ = 0;
 };
 
 inline std::optional<LongitudinalRequestSample> longitudinal_request_sample(

@@ -30,6 +30,29 @@ void check(bool c, const char * m)
 int main()
 {
   try {
+    swerve_mppi_ros::FeedbackBuffer buffer;
+    ChassisFeedback sample;
+    sample.feedback_valid = true;
+    buffer.update(sample, 10, 9, 10, 2);
+    const auto snapshot = buffer.read();
+    buffer.update(sample, 13, 12, 10, 2);
+    check(buffer.read().state_stamp == 10, "future state keeps the last healthy sample");
+    buffer.update(sample, 11, 10, 11, 2);
+    check(snapshot.state_stamp == 10, "in-flight sample remains immutable");
+    sample.fault = true;
+    buffer.update(sample, 12, 11, 12, 2);
+    sample.fault = false;
+    buffer.update(sample, 13, 12, 13, 2);
+    check(
+      buffer.read().invalidations != snapshot.invalidations,
+      "a recovered fault still invalidates the in-flight batch");
+    buffer.update(sample, 1, 1, 1, 2);
+    check(
+      buffer.read().state_stamp == 1 && buffer.read().epoch == 1,
+      "clock rewind starts a fresh stream");
+    buffer.invalidate();
+    check(!buffer.read().measured, "invalid samples must not be retained");
+
     CommandStampGuard stamps;
     const std::int64_t tick = 1'795'052'806'810'000'000;
     check(!stamps.accept(tick, 0, false), "an uninitialized clock cannot forward commands");
