@@ -105,7 +105,7 @@ struct Controller::RolloutWorker
   void loop()
   {
     std::unique_lock<std::mutex> lock(mutex);
-    for (;;) {
+    for (;; ) {
       ready.wait(lock, [this]() {return stopping || job.valid();});
       if (stopping) {return;}
       auto task = std::move(job);

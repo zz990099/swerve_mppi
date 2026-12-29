@@ -24,7 +24,8 @@ from nav_msgs.msg import Path as PathMessage
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.parameter import Parameter
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile
+from rclpy.qos import ReliabilityPolicy
 from rclpy.time import Time
 from rclpy.utilities import get_rmw_implementation_identifier
 from swerve_chassis_msgs.msg import ChassisState
@@ -79,16 +80,18 @@ def main():
         if recording is not None:
             recording.execution(message)
 
-    node.create_subscription(
-        ChassisState, '/chassis_controller/state', chassis_state, qos_profile_sensor_data
-    )
+    # Buffer a short executor stall on both 100 Hz recorder inputs. The
+    # default five sensor samples can overflow before the executor catches up.
+    history_depth = 32
+    state_qos = QoSProfile(depth=history_depth, reliability=ReliabilityPolicy.BEST_EFFORT)
+    node.create_subscription(ChassisState, '/chassis_controller/state', chassis_state, state_qos)
 
     def wheel_odometry(message):
         odom[0] = message
         if recording is not None:
             recording.wheel_odometry(message)
 
-    node.create_subscription(Odometry, '/odom', wheel_odometry, 10)
+    node.create_subscription(Odometry, '/odom', wheel_odometry, history_depth)
     if args.output:
         node.create_subscription(
             TwistStamped,
