@@ -190,6 +190,23 @@ int main()
         std::abs(profile.unit(.3, .4).vx - geometric_only.unit(.3, .4).vx) < 1e-12 &&
         profile.unit(.3, .4).wz == 0 && geometric_only.unit(.3, .4).wz == 0,
       "intermediate waypoint yaw cannot change the geometric reference");
+    // A constant radius has a constant steering-rate speed cap, even
+    // when the waypoint spacing differs from the 25 mm profile grid.
+    for (int segments : {32, 45, 160}) {
+      std::vector<Pose> arc;
+      for (int i = 0; i <= segments; ++i) {
+        const double angle = swerve_chassis_core::pi * i / segments;
+        arc.push_back({.4 * std::sin(angle), .4 * (1 - std::cos(angle)), 0});
+      }
+      ReferenceProfile curve(arc, c);
+      const double expected = .4 * .8 * c.limits.tracking_tolerance / c.steering_time_constant;
+      for (double s = .4; s < .86; s += .01) {
+        check(std::abs(curve.speed(s) - expected) < .005, "stable steering rate on a circle");
+      }
+    }
+    ReferenceProfile corner({{0, 0, 0}, {.5, 0, 0}, {.5, .5, 0}}, c);
+    check(corner.speed(.5) < 1e-8, "a mandatory corner still requires a stop");
+    check(corner.unit(.49, 0).vx > .99, "the tracking tangent cannot cut a corner");
     std::vector<Pose> lateral_path{{0, 0, 0}, {0, .8, 0}};
     ReferenceProfile lateral_profile(lateral_path, c);
     auto direction = lateral_profile.unit(.2, 0);
