@@ -169,6 +169,13 @@ evaluation (`optimize_ms`) and transition recovery or retiming (`retime_ms`).
 `to_report_ms` covers entry up to reporting, excluding publication and the
 remaining Nav2 loop. `compute_ms` retains the core timer including retiming.
 
+For batches of eight or more the controller reuses one helper thread for
+independent rollouts. The caller still generates all samples, scores them and
+reduces the costs in order. Thread resource exhaustion falls back to serial
+evaluation. Rebuild consumers together with the updated core. During prediction
+the chassis subscription can update a separate buffer. A detected fault, invalid
+sample or clock rewind invalidates the in-flight batch before handoff.
+
 | Gate | Limit |
 | --- | --- |
 | Peak path error | 0.10 m |

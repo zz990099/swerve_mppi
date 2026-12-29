@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once
+#include <memory>
 #include <optional>
 #include <random>
 #include <vector>
@@ -36,6 +37,8 @@ private:
   std::vector<Velocity> seed(
     const Input & input, const ReferenceProfile & reference,
     const std::optional<Velocity> & intent = {}, bool geometric_heading = false) const;
+  struct RolloutWorker;
+  std::shared_ptr<RolloutWorker> worker_;
   Config config_;
   Critics critics_;
   Model model_;

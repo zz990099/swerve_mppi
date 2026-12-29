@@ -6,9 +6,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <future>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
+#include <system_error>
+#include <thread>
 
 #include "swerve_mppi/path.hpp"
 #include "swerve_mppi/reference.hpp"
@@ -84,6 +88,64 @@ bool stable_nominal(
   return true;
 }
 }  // namespace
+// One bounded handoff per batch. The calling thread handles the other half.
+// No state, input or trace references may survive the completion barrier.
+struct Controller::RolloutWorker
+{
+  std::mutex mutex;
+  std::condition_variable ready;
+  std::packaged_task<void()> job;
+  bool stopping = false;
+  std::thread thread;
+
+  RolloutWorker()
+  : thread(&RolloutWorker::loop, this)
+  {
+  }
+  void loop()
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    for (;; ) {
+      ready.wait(lock, [this]() {return stopping || job.valid();});
+      if (stopping) {return;}
+      auto task = std::move(job);
+      task();
+      ready.notify_all();
+    }
+  }
+  ~RolloutWorker()
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      stopping = true;
+    }
+    ready.notify_all();
+    thread.join();
+  }
+  template<class Evaluate>
+  void run(const Evaluate & evaluate, std::size_t size)
+  {
+    const auto middle = size / 2;
+    std::packaged_task<void()> task([&]() {evaluate(middle, size);});
+    auto done = task.get_future();
+    {
+      std::unique_lock<std::mutex> lock(mutex);
+      // Copies of a controller may share this worker. Do not replace a
+      // submitted batch before the worker has claimed it.
+      ready.wait(lock, [this]() {return !job.valid();});
+      job = std::move(task);
+    }
+    ready.notify_all();
+    try {
+      evaluate(0, middle);
+    } catch (...) {
+      done.wait();
+      throw;
+    }
+    done.get();
+  }
+};
+
 Controller::Controller(Config config, Critics critics)
 : config_(config), critics_(std::move(critics)), model_(config), random_(config.seed)
 {
@@ -92,6 +154,14 @@ Controller::Controller(Config config, Critics critics)
       }))
   {
     throw std::invalid_argument("at least one non-null critic is required");
+  }
+  if (config_.samples >= 8) {
+    try {
+      worker_ = std::make_shared<RolloutWorker>();
+    } catch (const std::system_error & error) {
+      if (error.code() != std::errc::resource_unavailable_try_again) {throw;}
+      // A constrained host can still evaluate the full batch serially.
+    }
   }
 }
 void Controller::clear_optimization()
@@ -723,12 +793,8 @@ Result Controller::compute_tracking(const Input & input)
             batch[k] = conditioned_rollout(input.state, std::move(proposals[k]), input.dt);
           }
         };
-      if (batch.size() >= 8) {
-        const auto middle = batch.size() / 2;
-        auto other = std::async(
-          std::launch::async | std::launch::deferred, evaluate, middle, batch.size());
-        evaluate(0, middle);
-        other.get();
+      if (worker_) {
+        worker_->run(evaluate, batch.size());
       } else {
         evaluate(0, batch.size());
       }

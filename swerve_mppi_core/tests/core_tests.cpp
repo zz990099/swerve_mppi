@@ -144,6 +144,26 @@ int main()
     Model model(c);
     State state;
     state.generator.valid = true;
+    for (std::size_t count : {7, 9, 24}) {
+      Config cfg = c;
+      cfg.samples = count;
+      cfg.iterations = 2;
+      Controller repeated(cfg);
+      Input input;
+      input.state = state;
+      input.path = {{0, 0, 0}, {1, 0, 0}};
+      input.goal = input.path.back();
+      const auto first = repeated.compute(input);
+      repeated.reset();
+      const auto second = repeated.compute(input);
+      check(
+        first.status == Status::Ok && second.status == Status::Ok &&
+        first.evaluated == second.evaluated && first.evaluated >= count * cfg.iterations &&
+        first.cost == second.cost && first.command.velocity.vx == second.command.velocity.vx &&
+        first.command.velocity.vy == second.command.velocity.vy &&
+        first.command.velocity.wz == second.command.velocity.wz,
+        "reused rollout batches must preserve seeded evaluation order");
+    }
     Config limited = c;
     limited.max_speed = .2;
     Model limited_model(limited);

@@ -64,7 +64,8 @@ struct Nav2Controller::Runtime
   PathHandler path;
   std::unique_ptr<ReferenceProfile> speed_reference;
   std::optional<double> previous_reference_speed;
-  std::optional<ChassisFeedback> measured;
+  std::shared_ptr<FeedbackBuffer> samples;
+  std::uint64_t feedback_epoch = 0;
   std::optional<Velocity> published_request;
   std::optional<LongitudinalRequestSample> previous_longitudinal_request;
   double local_path_length = 3.0;
@@ -72,8 +73,7 @@ struct Nav2Controller::Runtime
   std::optional<Steady::time_point> cancel_started;
   std::int64_t cancel_stamp = 0;
   double last_time = 0, frequency = 20, timeout = 0.25, transform_tolerance = 0.1;
-  std::int64_t state_stamp = 0, feedback_stamp = 0, state_future_tolerance = 0;
-  Steady::time_point state_wall{};
+  std::int64_t state_future_tolerance = 0;
   bool active = false, map_enabled = true;
   rclcpp_lifecycle::LifecyclePublisher<nav_msgs::msg::Path>::SharedPtr prediction;
   rclcpp_lifecycle::LifecyclePublisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr
@@ -318,40 +318,25 @@ void Nav2Controller::configure(
   r.prediction = r.node()->create_publisher<nav_msgs::msg::Path>(r.name + "/prediction", 1);
   r.diagnostics =
     r.node()->create_publisher<diagnostic_msgs::msg::DiagnosticArray>(r.name + "/diagnostics", 1);
+  const auto clock = r.node()->get_clock();
+  r.samples = std::make_shared<FeedbackBuffer>([clock]() {return clock->now().nanoseconds();});
+  const auto samples = r.samples;
+  const auto frame = r.body_frame;
+  const auto config = r.config;
+  const auto tolerance = r.state_future_tolerance;
   r.states = r.node()->create_subscription<swerve_chassis_msgs::msg::ChassisState>(
     r.parameter<std::string>("state_topic", "chassis_controller/state"), rclcpp::SensorDataQoS(),
-    [&r](const swerve_chassis_msgs::msg::ChassisState & msg) {
-      std::lock_guard<std::mutex> guard(r.mutex);
-      if (msg.header.frame_id != r.body_frame) {return;}
+    [samples, parent, frame, config, tolerance](
+      const swerve_chassis_msgs::msg::ChassisState & msg) {
+      auto node = parent.lock();
+      if (!node || msg.header.frame_id != frame) {return;}
       try {
-        auto f = feedback(msg, r.config);
-        const auto stamp = stamp_ns(msg.header.stamp);
-        const auto feedback_time = stamp_ns(msg.feedback_stamp);
-        const auto clock = r.node()->now();
-        const auto now = clock.nanoseconds();
-        if (r.last_time > 0 && clock.seconds() < r.last_time) {
-          r.measured.reset();
-          r.stop();
-        }
-        // A clock/state delivery skew must not erase a still-fresh validated
-        // snapshot. Reject the future sample; normal control-time age checks
-        // still expire the retained state and detect actual clock rewinds.
-        if (
-          stamp - now > r.state_future_tolerance ||
-          feedback_time - now > r.state_future_tolerance)
-        {
-          // A reported fault must still stop control.
-          if (f.fault) {r.measured.reset();}
-          return;
-        }
-        if (r.measured && stamp <= r.state_stamp) {return;}
-        r.measured = f;
-        r.state_stamp = stamp;
-        r.feedback_stamp = feedback_time;
-        r.state_wall = Steady::now();
+        const auto sample = feedback(msg, config);
+        samples->update(
+          sample, stamp_ns(msg.header.stamp), stamp_ns(msg.feedback_stamp), tolerance);
       } catch (const std::invalid_argument & e) {
-        RCLCPP_WARN(r.node()->get_logger(), "Rejected chassis snapshot: %s", e.what());
-        r.measured.reset();
+        samples->invalidate();
+        RCLCPP_WARN(node->get_logger(), "Rejected chassis snapshot: %s", e.what());
       }
     });
 }
@@ -384,7 +369,7 @@ void Nav2Controller::cleanup()
   r.diagnostics.reset();
   r.controller.reset();
   r.critics.clear();
-  r.measured.reset();
+  r.samples.reset();
   r.path = PathHandler{};
   r.speed_reference.reset();
   r.tf.reset();
@@ -438,20 +423,27 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
       return stop;
     }
     if (r.path.empty()) {throw nav2_core::InvalidPath("no path");}
-    const auto control_stamp = r.node()->now();
+    const auto snapshot = r.samples->read();
+    if (r.feedback_epoch != snapshot.epoch) {
+      r.stop();
+      r.feedback_epoch = snapshot.epoch;
+    }
+    const auto & measured = snapshot.measured;
+    const rclcpp::Time control_stamp(snapshot.clock_stamp, RCL_ROS_TIME);
     const double now = control_stamp.seconds();
     const double dt = r.last_time > 0 ? now - r.last_time : 1 / r.frequency;
     r.last_time = now;
     if (dt <= 0 || dt > 1) {throw nav2_core::NoValidControl("control clock discontinuity");}
-    if (!r.measured) {throw nav2_core::NoValidControl("chassis state is missing");}
-    if (!r.measured->feedback_valid) {
+    if (!measured) {throw nav2_core::NoValidControl("chassis state is missing");}
+    if (!measured->feedback_valid) {
       throw nav2_core::NoValidControl("chassis reports invalid feedback");
     }
-    const auto feedback_age_ns = control_stamp.nanoseconds() - r.feedback_stamp;
-    const auto state_age_ns = control_stamp.nanoseconds() - r.state_stamp;
+    const auto feedback_age_ns = control_stamp.nanoseconds() - snapshot.feedback_stamp;
+    const auto state_age_ns = control_stamp.nanoseconds() - snapshot.state_stamp;
     const double feedback_age = feedback_age_ns * 1e-9;
     const double state_age = state_age_ns * 1e-9;
-    const double receipt_age = std::chrono::duration<double>(Steady::now() - r.state_wall).count();
+    const double receipt_age =
+      std::chrono::duration<double>(Steady::now() - snapshot.receipt).count();
     if (
       feedback_age_ns < -r.state_future_tolerance || feedback_age > r.timeout ||
       state_age_ns < -r.state_future_tolerance || state_age > r.timeout || receipt_age > r.timeout)
@@ -464,7 +456,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     geometry_msgs::msg::TwistStamped out;
     out.header.stamp = control_stamp;
     out.header.frame_id = r.body_frame;
-    if (r.measured->fault) {
+    if (measured->fault) {
       if (ordered) {ordered->setReady(false);}
       r.controller->reset();
       r.published_request.reset();
@@ -473,7 +465,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
       return out;
     }
     Input input;
-    input.state = r.measured->state;
+    input.state = measured->state;
     // Feedback may still describe an older accepted command. Slew the next
     // published request from our actual previous output, while retaining the
     // measured generator snapshot as the actuator prediction initial state.
@@ -541,7 +533,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     }
     if (r.published_request && result.status == Status::Ok) {
       const double available = command_interval(
-        r.node()->now().seconds(), r.last_return_time, *r.published_request, *r.measured);
+        r.node()->now().seconds(), r.last_return_time, *r.published_request, *measured);
       if (available < input.dt && !r.controller->retime(input, available, result)) {
         throw nav2_core::NoValidControl("retimed MPPI request failed validation");
       }
@@ -550,6 +542,11 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     r.report(result, timing);
     if (result.status != Status::Ok) {
       throw nav2_core::NoValidControl("MPPI found no usable control");
+    }
+    // Never release a command computed across a fault, even if a healthy
+    // sample has already replaced it by the time the batch finishes.
+    if (r.samples->read().invalidations != snapshot.invalidations) {
+      throw nav2_core::NoValidControl("chassis changed health during prediction");
     }
     out.twist = twist(result.command.velocity);
     if (ordered) {
@@ -602,7 +599,8 @@ bool Nav2Controller::cancel()
   std::lock_guard<std::mutex> lock(r.mutex);
   if (!r.active || !r.controller || r.path.empty()) {return true;}
   const auto now = Steady::now();
-  const auto stamp = r.node()->now().nanoseconds();
+  const auto snapshot = r.samples->read();
+  const auto stamp = snapshot.clock_stamp;
   const bool initial = !r.cancel_started;
   if (initial) {
     // Jazzy continues calling computeVelocityCommands while cancellation
@@ -610,9 +608,9 @@ bool Nav2Controller::cancel()
     r.cancel_started = now;
     r.cancel_stamp = stamp;
   }
-  const auto & measured = r.measured;
-  const auto feedback_stamp = r.feedback_stamp;
-  const auto receipt = r.state_wall;
+  const auto & measured = snapshot.measured;
+  const auto feedback_stamp = snapshot.feedback_stamp;
+  const auto receipt = snapshot.receipt;
   const auto age = stamp - feedback_stamp;
   bool stopped = measured && measured->feedback_valid && !measured->fault &&
     (initial || feedback_stamp > r.cancel_stamp) && age >= -r.state_future_tolerance &&
