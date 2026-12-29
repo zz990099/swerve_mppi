@@ -49,11 +49,16 @@ supplies these tolerances to MPPI for terminal braking. The goal checker still
 requires fresh, stopped chassis and wheel feedback and its configured settle time.
 
 The geometric preference does not establish a strict task hierarchy. Position,
-progress, effort and actuator costs can outweigh it. The existing reference-speed
-envelope remains conservative and assumes a fixed body frame; this change does
-not redesign speed planning or wheel-branch maneuvers. Collision checks still use
-a conservative swept circumscribed disk, so they do not model the passage benefit
-of rotating a rectangular body in a tight obstacle corridor.
+progress, effort and actuator costs can outweigh it. The shared speed profile
+assumes a fixed body frame. It estimates steering demand from tangents over
+0.10 m on either side of each knot to reduce fluctuations from uneven waypoint
+spacing. Chords never cross a mandatory corner. When the chord windows span
+both left and right turns, the larger of the local and wide steering demands
+sets the speed cap. Local tracking and measured
+wheel-branch detection keep their 0.03 m half-window. Steering limits and
+acceleration envelopes remain unchanged. Collision checks still use a
+conservative swept circumscribed disk, so they do not model the passage
+benefit of rotating a rectangular body in a tight obstacle corridor.
 
 Validation includes geometry/density/yaw invariance, cusps and opposite turns,
 ordered crossings, soft rejection semantics, terminal fade and parameter checks.

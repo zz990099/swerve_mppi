@@ -100,13 +100,16 @@ public:
     count = s_.size() - 1;
     speed_.resize(count + 1);
     reasons_.assign(count + 1, 1);
+    constexpr double half_width = .10;
     std::vector<Velocity> tangents(count + 1);
     std::vector<swerve_chassis_core::Joints> wheels(chassis_state ? count + 1 : 0);
     auto previous = chassis_state ? chassis_state->steering : std::array<double, 4>{};
     const double wheel_cap = config_.limits.wheel_speed * config_.geometry.radius;
     for (std::size_t i = 0; i <= count; ++i) {
       const double s = s_[i];
-      tangents[i] = unit(s, 0);
+      // Estimate turn rate over four 25 mm profile intervals on each
+      // side. The shorter tracking tangent still governs local wheel wraps.
+      tangents[i] = chassis_state ? unit(s, 0) : tangent(s, 0, half_width);
       if (chassis_state) {
         const auto u = rotate_velocity(tangents[i], -chassis_state->pose.yaw);
         wheels[i] = swerve_chassis_core::inverse(config_.geometry, {u.vx, u.vy, u.wz}, previous);
@@ -128,6 +131,8 @@ public:
       }
       speed_[i] = cap;
     }
+    std::size_t vertex = 1;
+    double last_left = -1, last_right = -1;
     // Both target rate and expected servo tracking error constrain arc speed.
     const double steering_rate = std::min(
       .8 * config_.limits.steering_rate,
@@ -145,10 +150,23 @@ public:
       }
       double cap = config_.max_speed;
       if (!preview_.plan) {
-        const auto & a = tangents[i - 1];
-        const auto & b = tangents[i];
-        const double turn =
-          std::abs(std::atan2(a.vx * b.vy - a.vy * b.vx, a.vx * b.vx + a.vy * b.vy));
+        double turn = angle_between(tangents[i - 1], tangents[i]);
+        // Sweep both chord windows. Opposite turns can cancel in the
+        // longer chords, so retain the local demand across inflections.
+        if (!chassis_state) {
+          while (
+            vertex + 1 < points.size() &&
+            path_.vertex_arc(vertex) <= s_[i] + half_width + 1e-9)
+          {
+            const double angle = path_.signed_turn(vertex);
+            if (angle > 1e-8) {last_left = path_.vertex_arc(vertex);}
+            if (angle < -1e-8) {last_right = path_.vertex_arc(vertex);}
+            ++vertex;
+          }
+          if (std::min(last_left, last_right) >= s_[i - 1] - half_width - 1e-9) {
+            turn = std::max(turn, angle_between(unit(s_[i - 1], 0), unit(s_[i], 0)));
+          }
+        }
         cap = std::min(cap, steering_rate * ds / std::max(1e-9, turn));
       }
       if (chassis_state) {
@@ -270,26 +288,7 @@ public:
       if (branch >= arc - .025) {return std::max(0., branch - arc);}}
     return -1;
   }
-  Velocity unit(double arc, double body_yaw) const
-  {
-    if (path_.length() < 1e-8) {
-      return {};
-    }
-    double a = std::max(0., arc - .03), b = std::min(path_.length(), arc + .03);
-    for (double corner : corners_) {
-      if (corner > arc + 1e-8) {
-        b = std::min(b, corner);
-      } else {
-        a = std::max(a, corner);
-      }
-    }
-    const auto pa = path_.at(a), pb = path_.at(b);
-    const double length = std::max(1e-9, distance(pa, pb));
-    const double x = (pb.x - pa.x) / length, y = (pb.y - pa.y) / length;
-    return {
-      std::cos(body_yaw) * x + std::sin(body_yaw) * y,
-      -std::sin(body_yaw) * x + std::cos(body_yaw) * y, 0};
-  }
+  Velocity unit(double arc, double body_yaw) const {return tangent(arc, body_yaw, .03);}
   HeadingPreference heading(double arc, bool preview_reaches_goal = false) const
   {
     if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) {
@@ -316,6 +315,31 @@ public:
   }
 
 private:
+  static double angle_between(Velocity a, Velocity b)
+  {
+    return std::abs(std::atan2(a.vx * b.vy - a.vy * b.vx, a.vx * b.vx + a.vy * b.vy));
+  }
+  Velocity tangent(double arc, double body_yaw, double half_width) const
+  {
+    if (path_.length() < 1e-8) {
+      return {};
+    }
+    double a = std::max(0., arc - half_width);
+    double b = std::min(path_.length(), arc + half_width);
+    for (double corner : corners_) {
+      if (corner > arc + 1e-8) {
+        b = std::min(b, corner);
+      } else {
+        a = std::max(a, corner);
+      }
+    }
+    const auto pa = path_.at(a), pb = path_.at(b);
+    const double length = std::max(1e-9, distance(pa, pb));
+    const double x = (pb.x - pa.x) / length, y = (pb.y - pa.y) / length;
+    return {
+      std::cos(body_yaw) * x + std::sin(body_yaw) * y,
+      -std::sin(body_yaw) * x + std::cos(body_yaw) * y, 0};
+  }
   HeadingPreference make_heading(double arc) const
   {
     if (path_.length() < 1e-8 || config_.geometric_heading_weight == 0) {

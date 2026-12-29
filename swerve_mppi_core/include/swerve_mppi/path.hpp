@@ -75,13 +75,14 @@ public:
   // The caller crops at measured ordered progress. Initialize only within
   // its adjacent preview, bounded by mandatory corners, never a later loop.
   PathMatch start_match(Pose pose) const {return match_ordered(pose, 0, std::min(length(), .3));}
-  double turn(std::size_t i) const
+  double turn(std::size_t i) const {return std::abs(signed_turn(i));}
+  double signed_turn(std::size_t i) const
   {
     if (!i || i + 1 >= p_.size()) {return 0;}
     double ax = p_[i].x - p_[i - 1].x, ay = p_[i].y - p_[i - 1].y, bx = p_[i + 1].x - p_[i].x,
       by = p_[i + 1].y - p_[i].y;
     if (std::hypot(ax, ay) < 1e-8 || std::hypot(bx, by) < 1e-8) {return 0;}
-    return std::abs(std::atan2(ax * by - ay * bx, ax * bx + ay * by));
+    return std::atan2(ax * by - ay * bx, ax * bx + ay * by);
   }
   PathMatch match_ordered(Pose pose, double lo, double hi) const
   {
