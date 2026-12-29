@@ -15,6 +15,23 @@ from run_gazebo import run_case
 from trajectory_scenarios import BENCHMARK_CASES
 
 
+def verify_round(directory, cases):
+    summary = json.loads((directory / 'summary.json').read_text())
+    results = summary['results']
+    if (
+        summary['cases'] != list(cases)
+        or summary['passed'] != len(cases)
+        or summary['tracking_passed'] != len(cases)
+        or [item['scenario'] for item in results] != list(cases)
+        or any(
+            item['status'] != 'passed' or item['tracking_passed'] is not True
+            or item['quality_failures'] != [] or not item.get('coverage')
+            for item in results
+        )
+    ):
+        raise RuntimeError(f'incomplete or failed benchmark: {directory}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chassis-root', type=Path, required=True)
@@ -101,10 +118,11 @@ def main():
         # still get a montage and retain the original benchmark failure.
         try:
             print(f'PNG {plot_round(directory)}', flush=True)
+            verify_round(directory, args.cases)
         except Exception as error:
             if not failures:
                 raise
-            print(f'Plot failed: {error}', file=sys.stderr, flush=True)
+            print(f'Round report failed: {error}', file=sys.stderr, flush=True)
     if failures:
         raise RuntimeError(f'Trajectory benchmark failures: {failures}')
 

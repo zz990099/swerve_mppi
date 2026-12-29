@@ -11,12 +11,19 @@ import math
 from pathlib import Path
 import time
 
+from recording_coverage import coverage
 from tracking_quality import evaluate
 from tracking_quality import reference_match
 from trajectory_scenarios import TITLES
 
 DIAGNOSTICS = (
     'compute_ms',
+    'lock_wait_ms',
+    'prepare_ms',
+    'costmap_ms',
+    'optimize_ms',
+    'retime_ms',
+    'to_report_ms',
     'cost',
     'evaluated',
     'effective_samples',
@@ -463,6 +470,10 @@ class Recording:
             self.metadata['effective_samples_min'] = min(self.effective_samples)
         self.metadata['goal_success'] = success
         limits, failures, warnings = evaluate(self.metadata)
+        try:
+            self.metadata['coverage'] = coverage(self.directory)
+        except (OSError, ValueError, csv.Error) as error:
+            failures.append(f'recording coverage: {error}')
         self.metadata.update(
             quality_limits=limits, quality_failures=failures, quality_warnings=warnings
         )

@@ -32,6 +32,7 @@ class TestCaseIsolation(unittest.TestCase):
                 patch.object(sys, 'argv', argv),
                 patch.dict(sys.modules, plot_trajectories=Mock()),
                 patch.object(run_trajectory_rounds, 'run_case') as run,
+                patch.object(run_trajectory_rounds, 'verify_round'),
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
@@ -48,6 +49,51 @@ class TestCaseIsolation(unittest.TestCase):
         for base in ('-1', '71'):
             with self.assertRaises(SystemExit):
                 self.domains('--domain-base', base)
+
+    def test_round_requires_complete_results_even_if_runner_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            argv = [
+                'rounds', '--chassis-root', directory, '--output', directory,
+                '--commit', 'test', '--cases', 'straight',
+            ]
+
+            def render(root):
+                (root / 'summary.json').write_text(json.dumps({
+                    'cases': ['straight'], 'passed': 0, 'tracking_passed': 0,
+                    'results': [{'scenario': 'straight', 'status': 'incomplete'}],
+                }))
+
+            with (
+                patch.object(sys, 'argv', argv),
+                patch.dict(sys.modules, plot_trajectories=Mock(plot_round=render)),
+                patch.object(run_trajectory_rounds, 'run_case'),
+                self.assertRaisesRegex(RuntimeError, 'incomplete'),
+            ):
+                run_trajectory_rounds.main()
+
+    def test_round_rejects_inconsistent_counts_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'summary.json'
+            cases = ['straight', 'spin']
+            results = [
+                {'scenario': name, 'status': 'passed', 'quality_failures': [],
+                 'tracking_passed': True, 'coverage': {'truth_samples': 10}}
+                for name in cases
+            ]
+            data = {'cases': cases, 'passed': 2, 'tracking_passed': 2, 'results': results}
+            path.write_text(json.dumps(data))
+            run_trajectory_rounds.verify_round(root, cases)
+            for change in [
+                {'results': results[:1]}, {'results': results[:1] * 2},
+                {'passed': 1}, {'tracking_passed': 1},
+            ]:
+                path.write_text(json.dumps({**data, **change}))
+                with self.assertRaises(RuntimeError):
+                    run_trajectory_rounds.verify_round(root, cases)
+            path.write_text('{')
+            with self.assertRaises(ValueError):
+                run_trajectory_rounds.verify_round(root, cases)
 
     def test_child_environment_and_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:

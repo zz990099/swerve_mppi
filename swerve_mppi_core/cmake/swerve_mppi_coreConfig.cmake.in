@@ -3,6 +3,7 @@
 
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
+find_dependency(Threads)
 find_dependency(swerve_chassis_core 1 CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/swerve_mppi_coreTargets.cmake")
 check_required_components(swerve_mppi_core)

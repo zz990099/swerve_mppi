@@ -41,7 +41,12 @@ std::optional<GoalPoseTolerance> goal_pose_tolerance(nav2_core::GoalChecker * ch
 using Steady = std::chrono::steady_clock;
 struct Nav2Controller::Runtime
 {
+  struct Timing
+  {
+    Steady::time_point begin = Steady::now(), locked, map, compute, retime, report;
+  };
   std::mutex mutex;
+  std::vector<std::uint8_t> grid;
   rclcpp_lifecycle::LifecycleNode::WeakPtr parent;
   rclcpp_lifecycle::LifecycleNode::SharedPtr node() const
   {
@@ -172,21 +177,24 @@ struct Nav2Controller::Runtime
     baseline = config;
     controller = std::make_unique<swerve_mppi::Controller>(config, critics);
   }
+  geometry_msgs::msg::TransformStamped lookup(
+    const std::string & target, const std::string & source)
+  {
+    try {
+      return tf->lookupTransform(
+        target, source, tf2::TimePointZero, tf2::durationFromSec(transform_tolerance));
+    } catch (const tf2::TransformException & e) {
+      throw nav2_core::ControllerTFError(e.what());
+    }
+  }
   geometry_msgs::msg::PoseStamped transform(
     geometry_msgs::msg::PoseStamped source, const std::string & frame)
   {
     if (source.header.frame_id.empty()) {throw nav2_core::ControllerTFError("missing pose frame");}
     if (source.header.frame_id == frame) {return source;}
-    try {
-      const auto t = tf->lookupTransform(
-        frame, source.header.frame_id, tf2::TimePointZero,
-        tf2::durationFromSec(transform_tolerance));
-      geometry_msgs::msg::PoseStamped out;
-      tf2::doTransform(source, out, t);
-      return out;
-    } catch (const tf2::TransformException & e) {
-      throw nav2_core::ControllerTFError(e.what());
-    }
+    geometry_msgs::msg::PoseStamped out;
+    tf2::doTransform(source, out, lookup(frame, source.header.frame_id));
+    return out;
   }
   void stop()
   {
@@ -197,7 +205,7 @@ struct Nav2Controller::Runtime
     last_time = 0;
     last_return_time = 0;
   }
-  void report(const Result & result)
+  void report(const Result & result, const Timing & t)
   {
     if (prediction->get_subscription_count()) {
       nav_msgs::msg::Path msg;
@@ -218,8 +226,17 @@ struct Nav2Controller::Runtime
     item.hardware_id = "swerve";
     item.level = result.status == Status::Ok ? item.OK : item.WARN;
     item.message = "continuous tracking";
+    auto ms = [](Steady::time_point a, Steady::time_point b) {
+        return std::to_string(std::chrono::duration<double, std::milli>(b - a).count());
+      };
     for (const auto & p : std::vector<std::pair<std::string, std::string>>{
         {"compute_ms", std::to_string(result.compute_ms)},
+        {"lock_wait_ms", ms(t.begin, t.locked)},
+        {"prepare_ms", ms(t.locked, t.map)},
+        {"costmap_ms", ms(t.map, t.compute)},
+        {"optimize_ms", ms(t.compute, t.retime)},
+        {"retime_ms", ms(t.retime, t.report)},
+        {"to_report_ms", ms(t.begin, t.report)},
         {"geometric_heading", std::to_string(result.geometric_heading)},
         {"geometric_heading_strength", std::to_string(result.geometric_heading_strength)},
         {"cost", std::to_string(result.cost)},
@@ -369,6 +386,7 @@ void Nav2Controller::cleanup()
   r.speed_reference.reset();
   r.tf.reset();
   r.costmap.reset();
+  r.grid = {};
   r.parent.reset();
 }
 void Nav2Controller::setPlan(const nav_msgs::msg::Path & message)
@@ -402,7 +420,9 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
   nav2_core::GoalChecker * goal_checker)
 {
   auto & r = *runtime_;
+  Runtime::Timing timing;
   std::lock_guard<std::mutex> lock(r.mutex);
+  timing.locked = Steady::now();
   auto ordered = dynamic_cast<OrderedGoalChecker *>(goal_checker);
   try {
     if (!r.active || !r.controller) {throw nav2_core::ControllerException("MPPI is inactive");}
@@ -452,17 +472,21 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
     (void)velocity(speed);  // Validate Nav2 velocity; wheel feedback anchors actuator prediction.
     input.dt = dt;
     bool preview_reaches_goal = false;
-    const auto local = r.path.local(
-      pose(r.transform(current, r.plan_frame).pose), r.local_path_length, input.state.velocity,
-      &preview_reaches_goal);
+    const auto plan_pose = pose(r.transform(current, r.plan_frame).pose);
+    const auto local =
+      r.path.local(plan_pose, r.local_path_length, input.state.velocity, &preview_reaches_goal);
     input.speed_preview = {
       r.speed_reference.get(), r.path.progress_arc(), r.previous_reference_speed};
+    // A single TF snapshot keeps all local waypoints and goals in the same frame.
+    std::optional<geometry_msgs::msg::TransformStamped> plan_tf;
+    if (r.plan_frame != r.global_frame) {plan_tf = r.lookup(r.global_frame, r.plan_frame);}
     auto transform_path_pose = [&](Pose p) {
-        geometry_msgs::msg::PoseStamped source;
-        source.header.frame_id = r.plan_frame;
-        source.pose = pose_message(p);
-        return pose(r.transform(source, r.global_frame).pose);
+        if (!plan_tf) {return p;}
+        geometry_msgs::msg::Pose transformed;
+        tf2::doTransform(pose_message(p), transformed, *plan_tf);
+        return pose(transformed);
       };
+    input.path.reserve(local.size());
     for (auto p : local) {
       input.path.push_back(transform_path_pose(p));
     }
@@ -482,7 +506,7 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
         }
       }
     }
-    std::vector<std::uint8_t> grid;
+    timing.map = Steady::now();
     if (r.map_enabled) {
       std::vector<CostmapCritic::Point> footprint;
       for (const auto & p : r.costmap->getRobotFootprint()) {
@@ -494,13 +518,15 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
       const auto width = map->getSizeInCellsX(), height = map->getSizeInCellsY();
       const auto count = static_cast<std::size_t>(width) * height;
       if (!count) {throw nav2_core::NoValidControl("empty local costmap");}
-      grid.assign(map->getCharMap(), map->getCharMap() + count);
-      input.map = {grid.data(), width, height, map->getResolution(), map->getOriginX(),
+      r.grid.assign(map->getCharMap(), map->getCharMap() + count);
+      input.map = {r.grid.data(), width, height, map->getResolution(), map->getOriginX(),
         map->getOriginY()};
     }
+    timing.compute = Steady::now();
     auto result = r.controller->compute(input);
+    timing.retime = Steady::now();
     if (result.completed_transition) {
-      r.path.recover(pose(r.transform(current, r.plan_frame).pose));
+      r.path.recover(plan_pose);
     }
     if (r.published_request && result.status == Status::Ok) {
       const double available = command_interval(
@@ -509,7 +535,8 @@ geometry_msgs::msg::TwistStamped Nav2Controller::computeVelocityCommands(
         throw nav2_core::NoValidControl("retimed MPPI request failed validation");
       }
     }
-    r.report(result);
+    timing.report = Steady::now();
+    r.report(result, timing);
     if (result.status != Status::Ok) {
       throw nav2_core::NoValidControl("MPPI found no usable control");
     }

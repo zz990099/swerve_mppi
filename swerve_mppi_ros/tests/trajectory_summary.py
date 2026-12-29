@@ -7,6 +7,7 @@ import csv
 import json
 import math
 
+from recording_coverage import coverage
 from tracking_quality import TRACKING_LIMITS
 
 PLOT_COLUMNS = ('sim_time_s', 'truth_x_m', 'truth_y_m', 'truth_yaw_rad', 'odom_x_m', 'odom_y_m')
@@ -53,6 +54,8 @@ def read_case(case):
         metrics = (*TRACKING_LIMITS, 'path_rms_m', 'wall_duration_s')
         if not all(math.isfinite(data[k]) for k in metrics):
             raise ValueError('invalid metrics')
+        if 'coverage' in data and data['coverage'] != coverage(case):
+            raise ValueError('recording coverage changed after close')
         tracking = (
             data['goal_success'] is True
             and data.get('nav2_goal_success') is True
@@ -73,7 +76,7 @@ def read_case(case):
             data['runner_failure'] = 'cleanup failed'
         if not tracking or data['quality_failures'] or data.get('runner_failure'):
             data['status'] = 'failed'
-    except (OSError, ValueError, TypeError, KeyError, OverflowError) as error:
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, csv.Error) as error:
         data.update(status='incomplete', recording_error=str(error))
         if not complete:
             data['tracking_passed'] = False

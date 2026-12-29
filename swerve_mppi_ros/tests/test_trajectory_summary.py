@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from recording_coverage import coverage
 from trajectory_summary import PLOT_COLUMNS
 from trajectory_summary import read_case
 
@@ -69,3 +70,42 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(len(samples), 2)
         self.csv.unlink()
         self.assertEqual(read_case(self.case)[0]['status'], 'incomplete')
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.case = Path(temporary.name)
+        self.streams = {
+            'commands': 'command_stamp_s,vx_m_s,vy_m_s,wz_rad_s\n1,0,0,1\n1.05,0,0,0\n',
+            'diagnostics': 'stamp_s,compute_ms\n1,30\n1.05,22\n',
+            'execution': (
+                'chassis_stamp_s,wheel_rad_s_fl,wheel_rad_s_fr,wheel_rad_s_rl,wheel_rad_s_rr\n'
+                '1,1,1,1,1\n1.05,0,0,0,0\n'
+            ),
+            'trajectory': (
+                'sim_time_s,chassis_stamp_s,feedback_stamp_s\n0.8,,\n1,1,0.95\n1.05,1.05,1.05\n'
+            ),
+        }
+        for name, content in self.streams.items():
+            (self.case / (name + '.csv')).write_text(content)
+
+    def test_motion_requires_complete_streams(self):
+        self.assertAlmostEqual(coverage(self.case)['motion_max_age_s'], 0.05)
+        for name, content in self.streams.items():
+            path = self.case / (name + '.csv')
+            for damage in ['', content.splitlines()[0], content.replace('1.05', '2')]:
+                with self.subTest(name=name, damage=damage):
+                    path.write_text(damage)
+                    with self.assertRaises(ValueError):
+                        coverage(self.case)
+            path.write_text(content)
+
+    def test_stale_missing_future_and_nonfinite_feedback(self):
+        for value in ['0.949', '', '1.01', 'nan']:
+            (self.case / 'trajectory.csv').write_text(
+                self.streams['trajectory'].replace('0.95', value)
+            )
+            with self.assertRaises(ValueError):
+                coverage(self.case)

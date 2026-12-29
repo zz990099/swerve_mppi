@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <limits>
 #include <stdexcept>
 
@@ -659,8 +660,8 @@ Result Controller::compute_tracking(const Input & input)
         return costs;
       };
     for (std::size_t iteration = 0; iteration < config_.iterations; ++iteration) {
-      std::vector<Trajectory> batch;
-      batch.reserve(config_.samples);
+      std::vector<std::vector<Velocity>> proposals;
+      proposals.reserve(config_.samples);
       for (std::size_t k = 0; k < config_.samples; ++k) {
         auto candidate = k == 1 ? fresh : mean;
         // Always regenerate a slew-limited brake from this cycle's state. It
@@ -712,7 +713,24 @@ Result Controller::compute_tracking(const Input & input)
             u.vy = 0;
           }
         }
-        batch.push_back(conditioned_rollout(input.state, std::move(candidate), input.dt));
+        proposals.push_back(std::move(candidate));
+      }
+      // Keep RNG, custom critics and reductions in sample order. Only the
+      // independent, read-only model evaluations run concurrently.
+      std::vector<Trajectory> batch(proposals.size());
+      auto evaluate = [&](std::size_t first, std::size_t last) {
+          for (auto k = first; k < last; ++k) {
+            batch[k] = conditioned_rollout(input.state, std::move(proposals[k]), input.dt);
+          }
+        };
+      if (batch.size() >= 8) {
+        const auto middle = batch.size() / 2;
+        auto other = std::async(
+          std::launch::async | std::launch::deferred, evaluate, middle, batch.size());
+        evaluate(0, middle);
+        other.get();
+      } else {
+        evaluate(0, batch.size());
       }
       const auto costs = score(batch);
       for (std::size_t k = 0; k < std::min<std::size_t>(5, batch.size()); ++k) {
