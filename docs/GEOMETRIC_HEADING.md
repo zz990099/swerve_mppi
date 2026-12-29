@@ -28,9 +28,20 @@ conditioning, actuator dynamics, collision checks and critic selection. Existing
 free-heading, braking and recovery proposals remain. It is not injected during
 latched wheel alignment, departure or terminal hold. Setting
 `geometric_heading_weight` to zero also restores the previous proposal allocation.
-On a simple path with a large yaw error, the candidate can turn before driving.
-The critic temporarily relaxes the incentive to match cruise speed so that this
-candidate can compete with immediate translation.
+At the start of a simple path with a large yaw error, the candidate can turn
+before driving. The critic temporarily reduces the cost of missing cruise speed.
+Once translation exceeds 0.04 m/s outside initial alignment or a steering
+maneuver, subsequent stops keep the normal velocity cost and the moving yaw
+proposal. The controller no longer treats every outgoing leg as a new start.
+Resetting the controller restores the initial behavior.
+
+On a tight curve, wheels may stop before a steering representation change
+enters the usual 0.10 m range. If the nominal travel over the prediction horizon
+fits in the 0.35 m ordered recovery window, the controller may start aligning
+for a wrap within that horizon. The short chord must also fit in the window,
+stay in the existing corridor and respect mandatory corners. Terminal yaw
+correction takes priority over initiating another chord. All proposals still
+pass through the actuator model and hard critics.
 
 The default Nav2 goal tolerances are 0.05 m and 5 degrees. The ordered goal checker
 supplies these tolerances to MPPI for terminal braking. The goal checker still

@@ -78,6 +78,65 @@ public:
     throw std::runtime_error("injected critic failure");
   }
 };
+void check_steering_recovery()
+{
+  Config c;
+  // An outgoing leg may look like a fresh straight after path cropping.
+  // It must keep a stable steering intent instead of restarting turn-first.
+  Input outgoing;
+  outgoing.path = {{0, 0, 0}, {3, 0, 0}};
+  outgoing.goal = outgoing.path.back();
+  outgoing.goal_active = false;
+  outgoing.state.generator.valid = true;
+  Controller resumed(c);
+  outgoing.state.velocity.vx = .1;
+  outgoing.state.wheel_speeds.fill(1.);
+  outgoing.state.generator.command.speed.fill(1.);
+  check(resumed.compute(outgoing).status == Status::Ok, "initial translation");
+  outgoing.state = {};
+  outgoing.state.generator.valid = true;
+  outgoing.path = {{0, 0, 0}, {2, 2, 0}};
+  outgoing.goal = outgoing.path.back();
+  const auto restart = resumed.compute(outgoing);
+  check(
+    restart.status == Status::Ok && restart.reorientation_active &&
+    restart.command.velocity.vx > 0 && restart.command.velocity.vy > 0,
+    "a mid-route stop retains the outgoing steering intent");
+  Input tight_curve;
+  tight_curve.state.generator.valid = true;
+  tight_curve.goal_active = false;
+  tight_curve.speed_preview.previous_speed = .09;
+  for (int i = 0; i <= 100; ++i) {
+    const double a = 1.07 + i * .02;
+    tight_curve.path.push_back(
+      {.3 * (std::sin(a) - std::sin(1.07)), .3 * (std::cos(1.07) - std::cos(a)), 0});
+  }
+  const auto early = resumed.compute(tight_curve);
+  check(
+    early.status == Status::Ok && early.branch_phase == 2,
+    "a stopped slow turn can align before a wrap 15 cm ahead");
+  resumed.reset();
+  check(
+    resumed.compute(tight_curve).branch_phase == 0,
+    "early alignment requires an established tracking leg");
+  resumed.reset();
+  check(!resumed.compute(outgoing).reorientation_active, "new routes can turn first again");
+  Input final_turn;
+  final_turn.path = {{0, 0, 0}, {.04, 0, 0}};
+  final_turn.goal = final_turn.path.back();
+  final_turn.state.generator.valid = true;
+  final_turn.state.pose.yaw = -1.4;
+  final_turn.state.steering = swerve_chassis_core::inverse(c.geometry, {0, 0, 1}).steering;
+  final_turn.state.generator.command.steering = final_turn.state.steering;
+  const auto turn = Controller(c).compute(final_turn);
+  check(
+    turn.status == Status::Ok && !turn.motion_reference && turn.command.velocity.wz > 0,
+    "terminal yaw correction must not be interrupted by another translation branch");
+  Controller reject_turn(c, {std::make_shared<Reject>()});
+  check(
+    reject_turn.compute(final_turn).status == Status::NoSolution,
+    "terminal yaw correction still respects hard rejection");
+}
 int main()
 {
   try {
@@ -442,6 +501,7 @@ int main()
     check(
       correction.status == Status::Ok && correction.command.velocity.vx > .001,
       "small pose error with a significant steering correction must retain recovery intent");
+    check_steering_recovery();
     Input lagged_branch;
     lagged_branch.state.generator.valid = true;
     lagged_branch.state.pose = {0, 0, 1.60};
