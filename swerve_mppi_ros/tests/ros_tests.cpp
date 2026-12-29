@@ -189,6 +189,26 @@ TEST_F(Nav2PluginTest, LifecycleSpeedLimitsAndServerVelocityAuthority)
   EXPECT_THROW(compute(), nav2_core::ControllerException);
   controller->activate();
 }
+TEST_F(Nav2PluginTest, CancellationRefreshesZeroUntilMeasuredStop)
+{
+  controller->setPlan(path({{0, 0, 0}, {1, 0, 0}}));
+  observed.wheel_speeds.fill(1.);
+  observed.velocity.linear.x = .1;
+  publish_state();
+  EXPECT_FALSE(controller->cancel());
+  for (int i = 0; i < 3; ++i) {
+    const auto command = compute();
+    EXPECT_DOUBLE_EQ(command.twist.linear.x, 0.);
+    EXPECT_DOUBLE_EQ(command.twist.linear.y, 0.);
+    EXPECT_DOUBLE_EQ(command.twist.angular.z, 0.);
+    EXPECT_FALSE(controller->cancel());
+  }
+  observed.wheel_speeds.fill(0.);
+  observed.velocity.linear.x = 0.;
+  publish_state();
+  EXPECT_TRUE(controller->cancel());
+  EXPECT_THROW(compute(), nav2_core::InvalidPath);
+}
 TEST_F(Nav2PluginTest, RequestSlewUsesPublishedOutputWhenFeedbackLags)
 {
   controller->setPlan(path({{0, 0, 0}, {1, 0, 0}}));

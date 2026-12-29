@@ -187,7 +187,7 @@ round and uploads `mppi-cancellation`. Use `run_gazebo.py --cancel-only` with
 cover the action until the cancel request. A stop command, canceled result and
 fresh stopped wheels are required. Truth, odometry and chassis coverage
 continue through braking. During cancellation the Jazzy controller returns
-zero commands each cycle until a newer, healthy wheel sample confirms
+zero commands while moving until a newer, healthy wheel sample confirms
 standstill. After three wall seconds without confirmation it reports a
 controller error. The chassis command watchdog remains enabled.
 Endpoint gates do not apply to cancellation.

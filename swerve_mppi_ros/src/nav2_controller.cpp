@@ -603,19 +603,19 @@ bool Nav2Controller::cancel()
   if (!r.active || !r.controller || r.path.empty()) {return true;}
   const auto now = Steady::now();
   const auto stamp = r.node()->now().nanoseconds();
-  if (!r.cancel_started) {
+  const bool initial = !r.cancel_started;
+  if (initial) {
     // Jazzy continues calling computeVelocityCommands while cancellation
     // is pending. Refresh zero requests until measured braking finishes.
     r.cancel_started = now;
     r.cancel_stamp = stamp;
-    return false;
   }
   const auto & measured = r.measured;
   const auto feedback_stamp = r.feedback_stamp;
   const auto receipt = r.state_wall;
   const auto age = stamp - feedback_stamp;
   bool stopped = measured && measured->feedback_valid && !measured->fault &&
-    feedback_stamp > r.cancel_stamp && age >= -r.state_future_tolerance &&
+    (initial || feedback_stamp > r.cancel_stamp) && age >= -r.state_future_tolerance &&
     age * 1e-9 <= r.timeout && std::chrono::duration<double>(now - receipt).count() <= r.timeout;
   if (stopped) {
     for (double speed : measured->state.wheel_speeds) {
