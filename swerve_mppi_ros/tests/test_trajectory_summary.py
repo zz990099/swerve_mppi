@@ -21,13 +21,22 @@ class SummaryTests(unittest.TestCase):
         self.csv = self.case / 'trajectory.csv'
         self.csv.write_text(','.join(PLOT_COLUMNS) + '\n1,0,0,0,0,0\n2,1,0,0,1,0\n')
         self.result = self.case / 'result.json'
-        self.data = dict(
-            scenario='straight', reference=[[0, 0, 0], [1, 0, 0]], samples=2, status='passed',
-            quality_failures=[], goal_success=True, nav2_goal_success=True,
-            ordered_checkpoints_total=1, ordered_checkpoints_visited=1,
-            wall_duration_s=1, path_peak_m=0, path_rms_m=0,
-            final_position_error_m=0, final_yaw_error_rad=0,
-        )
+        self.data = {
+            'scenario': 'straight',
+            'reference': [[0, 0, 0], [1, 0, 0]],
+            'samples': 2,
+            'status': 'passed',
+            'quality_failures': [],
+            'goal_success': True,
+            'nav2_goal_success': True,
+            'ordered_checkpoints_total': 1,
+            'ordered_checkpoints_visited': 1,
+            'wall_duration_s': 1,
+            'path_peak_m': 0,
+            'path_rms_m': 0,
+            'final_position_error_m': 0,
+            'final_yaw_error_rad': 0,
+        }
         self.result.write_text(json.dumps(self.data))
 
     def test_engineering_failure_and_cleanup_override_tracking(self):
