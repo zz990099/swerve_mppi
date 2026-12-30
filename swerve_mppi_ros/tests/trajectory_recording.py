@@ -482,7 +482,8 @@ class Recording:
         limits, failures, warnings = evaluate(self.metadata)
         try:
             self.metadata['coverage'] = coverage(
-                self.directory, self.metadata.get('cancel_requested_s')
+                self.directory, self.metadata['origins']['odom'],
+                self.metadata.get('cancel_requested_s'),
             )
         except (OSError, ValueError, csv.Error) as error:
             failures.append(f'recording coverage: {error}')
