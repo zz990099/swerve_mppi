@@ -169,6 +169,25 @@ void check_curve_profile(const Config & c)
     check(plan.speed(arc) <= .101, "opposite turns retain the local steering cap");
     check(preview.speed(arc) <= .101, "a measured preview respects alternating turns");
   }
+  // Splitting straight legs must not turn a single sub-stop bend into
+  // a smooth arc or hide its local steering demand from a measured preview.
+  for (double angle : {-.24, .24}) {
+    for (int segments : {1, 10, 50}) {
+      std::vector<Pose> bend;
+      for (int i = 0; i <= segments; ++i) {
+        bend.push_back({static_cast<double>(i) / segments, 0, 0});
+      }
+      for (int i = 1; i <= segments; ++i) {
+        const double d = static_cast<double>(i) / segments;
+        bend.push_back({1 + d * std::cos(angle), d * std::sin(angle), 0});
+      }
+      if (segments == 10) {bend.insert(bend.begin() + segments, Pose{1, 0, .8});}
+      ReferenceProfile shared(bend, c);
+      ReferenceProfile measured(bend, c, {&shared, 0, {}}, 0, .05, &state);
+      check(shared.speed(1) > .09 && shared.speed(1) <= .101, "isolated bend speed cap");
+      check(measured.speed(1) <= .101, "preview inherits isolated bend cap");
+    }
+  }
   ReferenceProfile corner({{0, 0, 0}, {.5, 0, 0}, {.5, .5, 0}}, c);
   check(corner.speed(.5) < 1e-8, "a mandatory corner still requires a stop");
   check(corner.unit(.49, 0).vx > .99, "the tracking tangent cannot cut a corner");

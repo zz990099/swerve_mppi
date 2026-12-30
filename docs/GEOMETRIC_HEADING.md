@@ -52,10 +52,11 @@ The geometric preference does not establish a strict task hierarchy. Position,
 progress, effort and actuator costs can outweigh it. The shared speed profile
 assumes a fixed body frame. It estimates steering demand from tangents over
 0.10 m on either side of each knot to reduce fluctuations from uneven waypoint
-spacing. Chords never cross a mandatory corner. When the chord windows span
-both left and right turns, the larger of the local and wide steering demands
-sets the speed cap. Local tracking and measured
-wheel-branch detection keep their 0.03 m half-window. Steering limits and
+spacing. Chords never cross a mandatory corner. When the two chord windows
+contain only one bend or include both left and right turns, the larger of
+the local and wide steering demands sets the speed cap. Collinear samples
+and repeated positions do not count as additional turns. Local tracking and
+measured wheel-branch detection keep their 0.03 m half-window. Steering limits and
 acceleration envelopes remain unchanged. Collision checks still use a
 conservative swept circumscribed disk, so they do not model the passage
 benefit of rotating a rectangular body in a tight obstacle corridor.

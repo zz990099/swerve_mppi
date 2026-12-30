@@ -10,6 +10,21 @@
 #include "swerve_mppi/types.hpp"
 namespace swerve_mppi
 {
+// Keep the final yaw at repeated positions. A zero-length leg would
+// otherwise suppress both adjacent turn measurements.
+inline std::vector<Pose> collapse_positions(const std::vector<Pose> & points)
+{
+  std::vector<Pose> result;
+  result.reserve(points.size());
+  for (const auto & point : points) {
+    if (!result.empty() && distance(result.back(), point) < 1e-8) {
+      result.back() = point;
+    } else {
+      result.push_back(point);
+    }
+  }
+  return result;
+}
 struct PathMatch
 {
   Pose pose;

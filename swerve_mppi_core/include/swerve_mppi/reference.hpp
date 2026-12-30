@@ -61,7 +61,7 @@ public:
   ReferenceProfile(
     const std::vector<Pose> & points, const Config & config, SpeedPreview preview = {},
     double entry_arc = 0, double dt = .05, const State * chassis_state = nullptr)
-  : points_(points),
+  : points_(collapse_positions(points)),
     path_(points_),
     config_(config),
     preview_(preview),
@@ -80,7 +80,7 @@ public:
     {
       throw std::invalid_argument("invalid speed preview");
     }
-    for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+    for (std::size_t i = 1; i + 1 < points_.size(); ++i) {
       if (path_.turn(i) >= PathView::stop_angle) {corners_.push_back(path_.vertex_arc(i));}}
     // The stop/reorientation controller restarts from a cropped outgoing leg.
     // A shared stationary knot must not pin its target speed after the stop.
@@ -132,7 +132,7 @@ public:
       speed_[i] = cap;
     }
     std::size_t vertex = 1;
-    double last_left = -1, last_right = -1;
+    double last_left = -1, last_right = -1, previous_turn = -1;
     // Both target rate and expected servo tracking error constrain arc speed.
     const double steering_rate = std::min(
       .8 * config_.limits.steering_rate,
@@ -151,19 +151,22 @@ public:
       double cap = config_.max_speed;
       if (!preview_.plan) {
         double turn = angle_between(tangents[i - 1], tangents[i]);
-        // Sweep both chord windows. Opposite turns can cancel in the
-        // longer chords, so retain the local demand across inflections.
+        // Only smooth a succession of same-direction turns. A single
+        // bend is diluted by the long chord and opposite turns can cancel.
         if (!chassis_state) {
           while (
-            vertex + 1 < points.size() &&
+            vertex + 1 < points_.size() &&
             path_.vertex_arc(vertex) <= s_[i] + half_width + 1e-9)
           {
             const double angle = path_.signed_turn(vertex);
+            if (std::abs(angle) > 1e-8) {previous_turn = std::max(last_left, last_right);}
             if (angle > 1e-8) {last_left = path_.vertex_arc(vertex);}
             if (angle < -1e-8) {last_right = path_.vertex_arc(vertex);}
             ++vertex;
           }
-          if (std::min(last_left, last_right) >= s_[i - 1] - half_width - 1e-9) {
+          const double start = s_[i - 1] - half_width - 1e-9;
+          const bool isolated = previous_turn < start && std::max(last_left, last_right) >= start;
+          if (isolated || std::min(last_left, last_right) >= start) {
             turn = std::max(turn, angle_between(unit(s_[i - 1], 0), unit(s_[i], 0)));
           }
         }
