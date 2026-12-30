@@ -4,7 +4,6 @@
 #pragma once
 #include <algorithm>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "swerve_mppi/path.hpp"
@@ -28,15 +27,7 @@ public:
       }
     }
 
-    std::vector<Pose> geometry{path.front()};
-    for (std::size_t i = 1; i < path.size(); ++i) {
-      if (distance(geometry.back(), path[i]) < 1e-8) {
-        geometry.back() = path[i];
-      } else {
-        geometry.push_back(path[i]);
-      }
-    }
-    points_ = std::move(geometry);
+    points_ = collapse_positions(path);
     detached_ = false;
     progress_arc_ = 0;
     travel_budget_ = .03;
