@@ -101,7 +101,9 @@ def read_case(case):
             raise ValueError('invalid metrics')
         if 'recording_version' in data:
             cancel = data['cancel_requested_s'] if case.name == 'cancel' else None
-            if data['recording_version'] != 2 or data['coverage'] != coverage(case, cancel):
+            if data['recording_version'] != 2 or data['coverage'] != coverage(
+                case, data['origins']['odom'], cancel
+            ):
                 raise ValueError('recording coverage changed after close')
             if json.loads((case / 'startup.json').read_text())['stage'] != 'ready':
                 raise ValueError('incomplete startup')

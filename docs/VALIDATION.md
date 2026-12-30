@@ -162,6 +162,10 @@ odometry stamp at or before its source time, even after batched delivery.
 Version 2 recordings require startup, resource and cleanup reports. Both the
 round and the 100 m runner recompute path and endpoint errors, checkpoint
 order and stopped fraction from the saved samples before accepting a result.
+They compare the recorded local odometry pose against the raw wheel pose
+transformed by the initial odometry origin. Accepted timestamps must advance
+with the command sequence. The recorder cross-checks the selected feedback
+stamp, peak wheel speed and accepted request against the input streams.
 
 `diagnostics.csv` splits wall time into mutex wait (`lock_wait_ms`), input and
 TF preparation (`prepare_ms`), costmap snapshot (`costmap_ms`), controller
@@ -192,7 +196,10 @@ The workflow runs cancellation separately in domain 39 before the standard
 round and uploads `mppi-cancellation`. Use `run_gazebo.py --cancel-only` with
 `--chassis-root` and `--logs` to reproduce it. Commands and diagnostics must
 cover the action until the cancel request. A stop command, canceled result and
-fresh stopped wheels are required. Truth, odometry and chassis coverage
+fresh stopped wheels are required. At 20 Hz, allow two cycles (100 ms) for the
+first zero request, for chassis acceptance and between stop refreshes through
+measured standstill. A nonzero request after the first stop fails the case.
+Truth, odometry and chassis coverage
 continue through braking. During cancellation the Jazzy controller returns
 zero commands while moving until a newer, healthy wheel sample confirms
 standstill. After three wall seconds without confirmation it reports a
