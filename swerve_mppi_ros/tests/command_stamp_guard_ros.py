@@ -108,14 +108,23 @@ def test_legacy_params_without_a_clock(graph, tmp_path, sim_time):
         'relay discovery',
     )
 
-    message = command(node.get_clock().now().nanoseconds, 0.2)
+    # Discovery can precede matching on the output side. Once the guard
+    # accepts a stamp it will never forward another motion with that stamp.
+    sent = {}
+
+    def publish_probe():
+        stamp = node.get_clock().now().nanoseconds
+        sent[stamp] = command(stamp, 0.2)
+        commands.publish(sent[stamp])
+
     wait(
         lambda: wire,
         'a system-time command without /clock',
         timeout=2.0,
-        publish=lambda: commands.publish(message),
+        publish=publish_probe,
     )
-    assert wire[0] == message
+    for message in wire:
+        assert message == sent[nanoseconds(message.header.stamp)]
 
 
 def test_same_stamp_stop_at_the_future_limit(graph, tmp_path):
